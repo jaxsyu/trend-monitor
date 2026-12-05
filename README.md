@@ -66,7 +66,11 @@ Deleting a watch or domain clears foreign-key links on stored items. Clearing th
 cd backend && source .venv/bin/activate && pytest -q
 ```
 
+## Agent Skill
+
+Portable **Agent Skill** for on-demand hotspot scans (no local Web app or project API keys for skill-only users): install [skills/trend-monitor/](skills/trend-monitor/) into your agent’s skills directory—the folder name should stay `trend-monitor` (e.g. personal skills path for Cursor, Claude Code, or other compatible hosts).
+
 ## Notes
 
 - Email/Webhook notifiers are stubbed; only web notifications are implemented.
-- Cursor Agent Skill is out of scope for the current phase; use REST API under `/api/v1` instead.
+- For scheduled monitoring and persistence, use the Web app and REST API under `/api/v1`.
