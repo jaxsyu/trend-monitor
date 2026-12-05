@@ -45,6 +45,7 @@ def _save_raw(db: Session, cand: RawCandidate, watch_id: int | None, domain_id: 
         text=cand.text,
         author=cand.author,
         published_at=cand.published_at,
+        metrics_json=json.dumps(cand.metrics_dict(), ensure_ascii=False),
         watch_keyword_id=watch_id,
         domain_id=domain_id,
     )

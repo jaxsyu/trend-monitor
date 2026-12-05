@@ -65,6 +65,7 @@ class RawItem(Base):
     author: Mapped[str] = mapped_column(String(256), default="", nullable=False)
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    metrics_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     watch_keyword_id: Mapped[Optional[int]] = mapped_column(ForeignKey("watch_keywords.id"), nullable=True)
     domain_id: Mapped[Optional[int]] = mapped_column(ForeignKey("monitor_domains.id"), nullable=True)
 

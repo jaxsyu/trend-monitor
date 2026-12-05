@@ -121,6 +121,17 @@ def _resolve_up_mids(
     return mids
 
 
+def _row_int(row: dict, *keys: str) -> int | None:
+    for key in keys:
+        if key not in row or row[key] is None:
+            continue
+        try:
+            return int(row[key])
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def _row_to_candidate(row: dict, author: str) -> RawCandidate | None:
     settings = get_settings()
     bvid = str(row.get("bvid") or "").strip()
@@ -137,6 +148,11 @@ def _row_to_candidate(row: dict, author: str) -> RawCandidate | None:
     title = _clean_text(str(row.get("title") or ""))
     desc = _clean_text(str(row.get("description") or row.get("desc") or ""))
     author_name = author or _clean_text(str(row.get("author") or ""))
+    play = _row_int(row, "play")
+    danmaku = _row_int(row, "video_review", "danmaku")
+    likes = _row_int(row, "like", "video_favorite")
+    favorites = _row_int(row, "favorites", "favorite")
+    coins = _row_int(row, "coins", "coin")
     return RawCandidate(
         external_id=f"bilibili:{bvid}",
         source="bilibili",
@@ -146,6 +162,11 @@ def _row_to_candidate(row: dict, author: str) -> RawCandidate | None:
         author=author_name,
         published_at=published,
         content_kind="social",
+        view_count=play,
+        like_count=likes,
+        danmaku_count=danmaku,
+        favorite_count=favorites,
+        coin_count=coins,
     )
 
 

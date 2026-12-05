@@ -51,23 +51,26 @@ cd frontend && rm -rf node_modules/.vite && npm install && npm run dev
 
 ## 验收清单
 
-1. 「监控管理」添加关键词（如 `DeepSeek`）和领域（如 `AI 编程`），并可**删除**列表项。
+1. 「监控管理」添加关键词（如 `DeepSeek`）和领域（如 `AI 编程`）；关键词可**开关**暂停监控，也可**删除**。
 2. 点击「立即扫描」，在「任务日志」看到 `watch` / `domain` 任务完成。
-3. 「热点流」出现带相关性条与关联说明的情报卡片（需 API Key 有效且有新内容）。
-4. 「通知中心」出现命中或领域简报通知；SSE 连接后新通知自动刷新。
-5. 重复扫描同一内容不应重复通知（`external_id` 去重）。
+3. 「热点流」顶部有统计卡；支持筛选、排序与分页；卡片含发布/抓取时间，X/B 站互动数据（新入库条目）、官号与 UP 主展示。
+4. 「通知中心」支持分页、未读/已读筛选、单条删除与清空；SSE 连接后新通知自动刷新。
+5. 重复扫描同一内容不应重复通知（`external_id` 去重）；清空热点流后同一链接通常不会再次进入流（`raw_items` 去重保留）。
 
 ## Web 使用说明
 
 - 顶栏标题为 **实时热点雷达**；主导航：**热点流 / 监控管理 / 通知**。
 - **手动扫描口令**：仅在 `.env` 配置了 `JOB_TRIGGER_TOKEN` 时需要填写；未配置可留空。
-- **删除监控**：删除关键词或领域后，历史 `raw_items` 会保留，仅解除关联，不会清空热点流。
+- **暂停 vs 删除**：关闭关键词开关后定时任务不再扫描该词，配置仍保留；删除关键词或领域后，历史 `raw_items` 会保留并解除关联。
+- **清理**：热点流「移出/清空」只删鉴别展示层；通知可单删或一键清空。
 
 ## API 速览
 
-- `GET /api/v1/health`
-- `POST /api/v1/watches` · `DELETE /api/v1/watches/{id}`
+- `GET /api/v1/health` · `GET /api/v1/stats`
+- `POST /api/v1/watches` · `PATCH /api/v1/watches/{id}` · `DELETE /api/v1/watches/{id}`
 - `POST /api/v1/domains` · `DELETE /api/v1/domains/{id}`
+- `GET /api/v1/feed`（分页与筛选）· `DELETE /api/v1/feed/{id}` · `DELETE /api/v1/feed`
+- `GET /api/v1/notifications`（分页）· `DELETE /api/v1/notifications/{id}` · `DELETE /api/v1/notifications`
 - `POST /api/v1/jobs/run` `{ "job_type": "all", "token": null }`（可选口令）
 - `GET /api/v1/notifications/stream` (SSE)
 

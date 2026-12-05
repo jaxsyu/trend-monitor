@@ -102,6 +102,28 @@ def test_prefilter_x_engagement():
     assert prefilter_candidate(official) is True
 
 
+def test_raw_candidate_metrics_dict():
+    cand = RawCandidate(
+        external_id="x:1",
+        source="x",
+        url="https://x.com/u/1",
+        title="t",
+        text="",
+        author="u",
+        published_at=None,
+        view_count=1000,
+        like_count=50,
+        retweet_count=10,
+        reply_count=3,
+    )
+    assert cand.metrics_dict() == {
+        "views": 1000,
+        "likes": 50,
+        "retweets": 10,
+        "replies": 3,
+    }
+
+
 def test_url_hash_stable():
     a = RawCandidate.url_hash("https://Example.com/path/")
     b = RawCandidate.url_hash(normalize_url("https://example.com/path"))

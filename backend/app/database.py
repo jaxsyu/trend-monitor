@@ -1,7 +1,7 @@
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -37,11 +37,22 @@ def _sqlite_pragma(dbapi_connection, connection_record):  # noqa: ARG001
         cursor.close()
 
 
+def _sqlite_migrate_raw_metrics() -> None:
+    if engine.dialect.name != "sqlite":
+        return
+    with engine.begin() as conn:
+        rows = conn.execute(text("PRAGMA table_info(raw_items)")).fetchall()
+        cols = {r[1] for r in rows}
+        if rows and "metrics_json" not in cols:
+            conn.execute(text("ALTER TABLE raw_items ADD COLUMN metrics_json TEXT NOT NULL DEFAULT '{}'"))
+
+
 def init_db() -> None:
     from app import models  # noqa: F401
 
     _ensure_sqlite_dir(_settings.database_url)
     Base.metadata.create_all(bind=engine)
+    _sqlite_migrate_raw_metrics()
 
 
 def get_db() -> Generator[Session, None, None]:

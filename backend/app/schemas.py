@@ -17,6 +17,10 @@ class WatchOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class WatchPatch(BaseModel):
+    enabled: Optional[bool] = None
+
+
 class DomainCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     query_scope: str = Field(min_length=1, max_length=512)
@@ -42,6 +46,16 @@ class DomainOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class EngagementOut(BaseModel):
+    views: Optional[int] = None
+    likes: Optional[int] = None
+    retweets: Optional[int] = None
+    replies: Optional[int] = None
+    danmaku: Optional[int] = None
+    favorites: Optional[int] = None
+    coins: Optional[int] = None
+
+
 class EnrichedFeedItem(BaseModel):
     id: int
     source: str
@@ -54,6 +68,9 @@ class EnrichedFeedItem(BaseModel):
     relation_zh: str = ""
     flags: List[str]
     published_at: Optional[datetime]
+    fetched_at: Optional[datetime] = None
+    engagement: Optional[EngagementOut] = None
+    is_official: bool = False
     created_at: datetime
     watch_keyword: Optional[str] = None
     domain_name: Optional[str] = None
@@ -76,6 +93,21 @@ class NotificationOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class NotificationPage(BaseModel):
+    items: List[NotificationOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class DashboardStats(BaseModel):
+    feed_total: int
+    feed_today: int
+    watches_enabled: int
+    watches_total: int
+    notifications_unread: int
 
 
 class JobRunOut(BaseModel):

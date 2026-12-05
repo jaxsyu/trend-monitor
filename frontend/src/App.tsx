@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Domain, type FeedItem, type Notification, type Watch } from './api'
+import { api, type Domain, type FeedItem, type FeedSort, type Notification, type Watch } from './api'
 import { BackgroundGradient } from './components/aceternity/BackgroundGradient'
 import { CardSpotlight } from './components/aceternity/CardSpotlight'
 import { MovingBorderButton } from './components/aceternity/MovingBorderButton'
@@ -23,16 +23,66 @@ function sourceLabel(source: string) {
   return SOURCE_LABELS[source] ?? source
 }
 
-function formatPublished(iso: string | null | undefined) {
-  if (!iso) return '时间未标注（检索结果）'
+function formatPublished(iso: string | null | undefined, missing = '未标注') {
+  if (!iso) return missing
   const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '时间未标注'
+  if (Number.isNaN(d.getTime())) return missing
   return d.toLocaleString('zh-CN', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+function formatCount(n: number | null | undefined) {
+  if (n == null || Number.isNaN(n)) return null
+  if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(1).replace(/\.0$/, '')}亿`
+  if (n >= 10_000) return `${(n / 10_000).toFixed(1).replace(/\.0$/, '')}万`
+  return n.toLocaleString('zh-CN')
+}
+
+type MetricChip = { key: string; label: string; value: string }
+
+function engagementChips(source: string, engagement: FeedItem['engagement']): MetricChip[] {
+  if (!engagement) return []
+  const e = engagement
+  const push = (chips: MetricChip[], key: keyof NonNullable<FeedItem['engagement']>, label: string) => {
+    const formatted = formatCount(e[key] as number | null | undefined)
+    if (formatted != null) chips.push({ key, label, value: formatted })
+  }
+  const chips: MetricChip[] = []
+  if (source === 'x') {
+    push(chips, 'views', '浏览')
+    push(chips, 'likes', '赞')
+    push(chips, 'retweets', '转')
+    push(chips, 'replies', '评')
+  } else if (source === 'bilibili' || source === 'search_bilibili') {
+    push(chips, 'views', '播放')
+    push(chips, 'likes', '赞')
+    push(chips, 'danmaku', '弹幕')
+    push(chips, 'favorites', '藏')
+    push(chips, 'coins', '币')
+  }
+  return chips
+}
+
+function EngagementRow({ source, engagement }: { source: string; engagement: FeedItem['engagement'] }) {
+  const chips = engagementChips(source, engagement)
+  if (chips.length === 0) return null
+  return (
+    <div className="flex flex-wrap gap-1.5 mt-2">
+      {chips.map((c) => (
+        <span
+          key={c.key}
+          className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-800/80 text-slate-300 border border-white/[0.06]"
+        >
+          <span className="text-slate-500">{c.label}</span>
+          <span>{c.value}</span>
+        </span>
+      ))}
+    </div>
+  )
 }
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
@@ -58,9 +108,9 @@ function RelevanceBar({ score }: { score: number }) {
   )
 }
 
-function FeedCard({ item }: { item: FeedItem }) {
+function FeedCard({ item, onRemove }: { item: FeedItem; onRemove?: (id: number) => void }) {
   return (
-    <CardSpotlight className="p-4 md:p-5">
+    <CardSpotlight className="p-4 md:p-5 relative">
       <div className="flex flex-wrap gap-2 items-center">
         <span className="text-[10px] uppercase tracking-wider font-mono text-cyan-400/90 bg-cyan-400/10 px-2 py-0.5 rounded-md">
           {sourceLabel(item.source)}
@@ -69,8 +119,15 @@ function FeedCard({ item }: { item: FeedItem }) {
           <span className="text-[11px] text-violet-300 font-medium">#{item.watch_keyword}</span>
         )}
         {item.domain_name && <span className="text-[11px] text-slate-400">@{item.domain_name}</span>}
-        {item.author && item.source === 'x' && (
-          <span className="text-[11px] text-emerald-300/90">@{item.author.replace(/^@/, '')}</span>
+        {item.author && (item.source === 'x' || item.source === 'bilibili' || item.source === 'search_bilibili') && (
+          <span className="text-[11px] text-emerald-300/90">
+            {item.source === 'x' ? `@${item.author.replace(/^@/, '')}` : item.author}
+          </span>
+        )}
+        {item.is_official && (
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/20">
+            官号
+          </span>
         )}
         {item.keyword_mentioned !== undefined && (
           <span
@@ -83,7 +140,13 @@ function FeedCard({ item }: { item: FeedItem }) {
           </span>
         )}
       </div>
-      <p className="text-[11px] text-slate-500 font-mono mt-2">{formatPublished(item.published_at)}</p>
+      <p className="text-[11px] text-slate-500 font-mono mt-2 flex flex-wrap gap-x-3 gap-y-1">
+        <span>发布 {formatPublished(item.published_at, '未标注（检索结果）')}</span>
+        {item.fetched_at && (
+          <span className="text-slate-600">抓取 {formatPublished(item.fetched_at)}</span>
+        )}
+      </p>
+      <EngagementRow source={item.source} engagement={item.engagement} />
       <h3 className="font-display text-lg md:text-xl font-semibold text-slate-50 mt-1 leading-snug">{item.title}</h3>
       {item.summary_zh && <p className="text-sm text-slate-400 mt-2 leading-relaxed">{item.summary_zh}</p>}
       {item.relation_zh && (
@@ -92,19 +155,38 @@ function FeedCard({ item }: { item: FeedItem }) {
         </p>
       )}
       <RelevanceBar score={item.relevance_score} />
-      <a
-        href={item.url}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex items-center gap-1 mt-4 text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors"
-      >
-        打开原文继续深挖 →
-      </a>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors"
+        >
+          打开原文继续深挖 →
+        </a>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={() => onRemove(item.id)}
+            className="text-[11px] px-2.5 py-1 rounded-md text-slate-500 border border-white/[0.06] hover:text-rose-300 hover:border-rose-500/25 transition-colors"
+          >
+            移出热点流
+          </button>
+        )}
+      </div>
     </CardSpotlight>
   )
 }
 
-function NotificationCard({ note, onRead }: { note: Notification; onRead: (id: number) => void }) {
+function NotificationCard({
+  note,
+  onRead,
+  onDelete,
+}: {
+  note: Notification
+  onRead: (id: number) => void
+  onDelete: (id: number) => void
+}) {
   return (
     <CardSpotlight
       className={cn('p-4', note.read ? 'opacity-75' : 'border-cyan-500/20 shadow-[0_0_24px_-12px_rgba(34,211,238,0.35)]')}
@@ -130,15 +212,24 @@ function NotificationCard({ note, onRead }: { note: Notification; onRead: (id: n
             </a>
           )}
         </div>
-        {!note.read && (
+        <div className="shrink-0 flex flex-col gap-1.5">
+          {!note.read && (
+            <button
+              type="button"
+              onClick={() => onRead(note.id)}
+              className="h-9 px-3 rounded-lg border border-white/10 text-xs text-slate-300 hover:bg-white/5 hover:border-cyan-500/30 transition-colors"
+            >
+              标为已读
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => onRead(note.id)}
-            className="shrink-0 h-9 px-3 rounded-lg border border-white/10 text-xs text-slate-300 hover:bg-white/5 hover:border-cyan-500/30 transition-colors"
+            onClick={() => onDelete(note.id)}
+            className="h-9 px-3 rounded-lg border border-white/[0.06] text-xs text-slate-500 hover:text-rose-300 hover:border-rose-500/25 transition-colors"
           >
-            标为已读
+            删除
           </button>
-        )}
+        </div>
       </div>
     </CardSpotlight>
   )
@@ -147,20 +238,53 @@ function NotificationCard({ note, onRead }: { note: Notification; onRead: (id: n
 function ManageRow({
   label,
   meta,
+  enabled = true,
+  onToggle,
+  toggling,
   onDelete,
   deleting,
 }: {
   label: string
   meta?: string
+  enabled?: boolean
+  onToggle?: () => void
+  toggling?: boolean
   onDelete: () => void
   deleting: boolean
 }) {
   return (
-    <li className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-slate-900/40 px-3 py-2">
+    <li
+      className={cn(
+        'flex items-center gap-2 rounded-lg border border-white/[0.06] bg-slate-900/40 px-3 py-2',
+        !enabled && 'opacity-70',
+      )}
+    >
       <div className="min-w-0 flex-1">
-        <p className="text-sm text-slate-100 truncate">{label}</p>
+        <p className={cn('text-sm truncate', enabled ? 'text-slate-100' : 'text-slate-500')}>{label}</p>
         {meta && <p className="text-[11px] text-slate-500 truncate mt-0.5">{meta}</p>}
+        {!enabled && <p className="text-[10px] text-amber-400/80 mt-0.5">已暂停监控</p>}
       </div>
+      {onToggle && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          disabled={toggling}
+          onClick={onToggle}
+          className={cn(
+            'shrink-0 w-10 h-6 rounded-full border transition-colors relative disabled:opacity-40',
+            enabled ? 'bg-cyan-500/30 border-cyan-500/40' : 'bg-slate-800 border-white/10',
+          )}
+          aria-label={enabled ? '关闭监控' : '开启监控'}
+        >
+          <span
+            className={cn(
+              'absolute top-0.5 w-5 h-5 rounded-full bg-slate-100 shadow transition-transform',
+              enabled ? 'left-[18px]' : 'left-0.5',
+            )}
+          />
+        </button>
+      )}
       <button
         type="button"
         onClick={onDelete}
@@ -173,6 +297,67 @@ function ManageRow({
     </li>
   )
 }
+
+function StatCard({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+  return (
+    <CardSpotlight className="p-4">
+      <p className="text-[11px] font-mono uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="font-display text-2xl font-semibold text-white mt-1 tabular-nums">{value}</p>
+      {hint && <p className="text-[10px] text-slate-600 mt-1">{hint}</p>}
+    </CardSpotlight>
+  )
+}
+
+function PaginationBar({
+  page,
+  pageSize,
+  total,
+  onPage,
+}: {
+  page: number
+  pageSize: number
+  total: number
+  onPage: (p: number) => void
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  if (totalPages <= 1) return null
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono">
+      <span>
+        第 {page} / {totalPages} 页 · 共 {total} 条
+      </span>
+      <div className="flex gap-1">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+          className="px-3 py-1.5 rounded-lg border border-white/10 disabled:opacity-30 hover:bg-white/5"
+        >
+          上一页
+        </button>
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPage(page + 1)}
+          className="px-3 py-1.5 rounded-lg border border-white/10 disabled:opacity-30 hover:bg-white/5"
+        >
+          下一页
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const FEED_SOURCE_OPTIONS = Object.entries(SOURCE_LABELS)
+
+const FEED_SORT_OPTIONS: { value: FeedSort; label: string }[] = [
+  { value: 'fetched_desc', label: '抓取时间 ↓' },
+  { value: 'fetched_asc', label: '抓取时间 ↑' },
+  { value: 'published_desc', label: '发布时间 ↓' },
+  { value: 'published_asc', label: '发布时间 ↑' },
+  { value: 'relevance_desc', label: '相关性 ↓' },
+  { value: 'relevance_asc', label: '相关性 ↑' },
+]
 
 export default function App() {
   const qc = useQueryClient()
@@ -188,24 +373,69 @@ export default function App() {
   const [confirmDelete, setConfirmDelete] = useState<
     { type: 'watch'; id: number; label: string } | { type: 'domain'; id: number; label: string } | null
   >(null)
+  const [confirmClear, setConfirmClear] = useState<'feed' | 'notifications' | null>(null)
+  const [feedPage, setFeedPage] = useState(1)
+  const [feedSource, setFeedSource] = useState('')
+  const [feedKeyword, setFeedKeyword] = useState('')
+  const [feedTodayOnly, setFeedTodayOnly] = useState(false)
+  const [feedMinRel, setFeedMinRel] = useState('')
+  const [feedSort, setFeedSort] = useState<FeedSort>('fetched_desc')
+  const [notifPage, setNotifPage] = useState(1)
+  const [notifReadFilter, setNotifReadFilter] = useState<'all' | 'unread' | 'read'>('all')
+  const [togglingWatchId, setTogglingWatchId] = useState<number | null>(null)
+
+  const feedQuery = useMemo(
+    () => ({
+      page: feedPage,
+      page_size: 20,
+      source: feedSource || undefined,
+      watch_keyword: feedKeyword || undefined,
+      today_only: feedTodayOnly,
+      min_relevance: feedMinRel ? Number(feedMinRel) : undefined,
+      sort: feedSort,
+    }),
+    [feedPage, feedSource, feedKeyword, feedTodayOnly, feedMinRel, feedSort],
+  )
+
+  const notifQuery = useMemo(
+    () => ({ page: notifPage, page_size: 20, read_filter: notifReadFilter }),
+    [notifPage, notifReadFilter],
+  )
 
   const health = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 60_000 })
+  const stats = useQuery({ queryKey: ['stats'], queryFn: api.stats, refetchInterval: 30_000 })
   const watches = useQuery({ queryKey: ['watches'], queryFn: api.watches })
   const domains = useQuery({ queryKey: ['domains'], queryFn: api.domains })
-  const feed = useQuery({ queryKey: ['feed'], queryFn: api.feed, refetchInterval: 30_000 })
-  const notifications = useQuery({ queryKey: ['notifications'], queryFn: api.notifications, refetchInterval: 15_000 })
+  const feed = useQuery({
+    queryKey: ['feed', feedQuery],
+    queryFn: () => api.feed(feedQuery),
+    refetchInterval: 30_000,
+  })
+  const notifications = useQuery({
+    queryKey: ['notifications', notifQuery],
+    queryFn: () => api.notifications(notifQuery),
+    refetchInterval: 15_000,
+  })
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: api.jobs, refetchInterval: 30_000 })
 
-  const unreadCount = useMemo(
-    () => (notifications.data || []).filter((n) => !n.read).length,
-    [notifications.data],
-  )
+  const unreadCount = stats.data?.notifications_unread ?? 0
+
+  const invalidateFeed = () => {
+    qc.invalidateQueries({ queryKey: ['feed'] })
+    qc.invalidateQueries({ queryKey: ['stats'] })
+  }
+
+  const invalidateNotifications = () => {
+    qc.invalidateQueries({ queryKey: ['notifications'] })
+    qc.invalidateQueries({ queryKey: ['stats'] })
+  }
 
   useEffect(() => {
     const es = new EventSource('/api/v1/notifications/stream')
     es.onmessage = () => {
       qc.invalidateQueries({ queryKey: ['notifications'] })
       qc.invalidateQueries({ queryKey: ['feed'] })
+      qc.invalidateQueries({ queryKey: ['stats'] })
     }
     return () => es.close()
   }, [qc])
@@ -220,6 +450,7 @@ export default function App() {
     onSuccess: () => {
       setKw('')
       invalidateMonitor()
+      qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 
@@ -229,9 +460,22 @@ export default function App() {
     onSuccess: () => {
       setActionError(null)
       invalidateMonitor()
+      qc.invalidateQueries({ queryKey: ['stats'] })
     },
     onError: (err: Error) => setActionError(err.message || '删除关键词失败'),
     onSettled: () => setDeletingWatchId(null),
+  })
+
+  const patchWatch = useMutation({
+    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => api.patchWatch(id, { enabled }),
+    onMutate: ({ id }) => setTogglingWatchId(id),
+    onSuccess: () => {
+      setActionError(null)
+      invalidateMonitor()
+      qc.invalidateQueries({ queryKey: ['stats'] })
+    },
+    onError: (err: Error) => setActionError(err.message || '更新关键词失败'),
+    onSettled: () => setTogglingWatchId(null),
   })
 
   const createDomain = useMutation({
@@ -263,16 +507,51 @@ export default function App() {
     mutationFn: () => api.runJobs('all', jobToken || undefined),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['jobs'] })
-      qc.invalidateQueries({ queryKey: ['feed'] })
-      qc.invalidateQueries({ queryKey: ['notifications'] })
+      invalidateFeed()
+      invalidateNotifications()
       qc.invalidateQueries({ queryKey: ['health'] })
     },
   })
 
   const markRead = useMutation({
     mutationFn: (id: number) => api.markRead(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
+    onSuccess: () => invalidateNotifications(),
   })
+
+  const deleteFeedItem = useMutation({
+    mutationFn: (id: number) => api.deleteFeedItem(id),
+    onSuccess: () => invalidateFeed(),
+  })
+
+  const clearFeed = useMutation({
+    mutationFn: () => api.clearFeed(),
+    onSuccess: () => {
+      setFeedPage(1)
+      invalidateFeed()
+    },
+  })
+
+  const deleteNotification = useMutation({
+    mutationFn: (id: number) => api.deleteNotification(id),
+    onSuccess: () => invalidateNotifications(),
+  })
+
+  const clearNotifications = useMutation({
+    mutationFn: () => api.clearNotifications(),
+    onSuccess: () => {
+      setNotifPage(1)
+      invalidateNotifications()
+    },
+  })
+
+  const resetFeedFilters = () => {
+    setFeedPage(1)
+    setFeedSource('')
+    setFeedKeyword('')
+    setFeedTodayOnly(false)
+    setFeedMinRel('')
+    setFeedSort('fetched_desc')
+  }
 
   return (
     <div className="relative min-h-screen">
@@ -371,9 +650,10 @@ export default function App() {
                   <li className="text-xs text-slate-500 py-2">还没有监控项</li>
                 )}
                 {(watches.data || []).map((w: Watch) => (
-                  <li key={w.id} className="truncate">
+                  <li key={w.id} className={cn('truncate', !w.enabled && 'text-slate-600')}>
                     <span className="text-violet-400">#</span>
                     {w.keyword}
+                    {!w.enabled && <span className="text-[10px] text-amber-500/80 ml-1">停</span>}
                   </li>
                 ))}
                 {(domains.data || []).map((d: Domain) => (
@@ -389,10 +669,130 @@ export default function App() {
           <section className="min-w-0">
             {tab === 'radar' && (
               <div className="space-y-4">
-                <RadarFeedHeader unread={unreadCount} total={feed.data?.total ?? 0} />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <StatCard label="热点总数" value={stats.data?.feed_total ?? '—'} />
+                  <StatCard label="今日新增" value={stats.data?.feed_today ?? '—'} hint="按鉴别入库（北京时间自然日）" />
+                  <StatCard
+                    label="关键词（启用）"
+                    value={stats.data?.watches_enabled ?? '—'}
+                    hint={
+                      stats.data && stats.data.watches_total > stats.data.watches_enabled
+                        ? `共 ${stats.data.watches_total} 个含已暂停`
+                        : undefined
+                    }
+                  />
+                </div>
+                <RadarFeedHeader
+                  unread={unreadCount}
+                  total={feed.data?.total ?? 0}
+                  onClear={() => setConfirmClear('feed')}
+                  clearing={clearFeed.isPending}
+                />
+                <div className="rounded-xl border border-white/[0.06] bg-slate-900/30 p-3 space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    <label className="text-[11px] text-slate-500">
+                      来源
+                      <select
+                        value={feedSource}
+                        onChange={(e) => {
+                          setFeedPage(1)
+                          setFeedSource(e.target.value)
+                        }}
+                        className="mt-1 w-full rounded-lg bg-slate-900 border border-white/10 px-2 py-2 text-xs text-slate-200"
+                      >
+                        <option value="">全部</option>
+                        {FEED_SOURCE_OPTIONS.map(([k, label]) => (
+                          <option key={k} value={k}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-slate-500">
+                      关联关键词
+                      <select
+                        value={feedKeyword}
+                        onChange={(e) => {
+                          setFeedPage(1)
+                          setFeedKeyword(e.target.value)
+                        }}
+                        className="mt-1 w-full rounded-lg bg-slate-900 border border-white/10 px-2 py-2 text-xs text-slate-200"
+                      >
+                        <option value="">全部</option>
+                        {(watches.data || []).map((w) => (
+                          <option key={w.id} value={w.keyword}>
+                            {w.keyword}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-slate-500">
+                      排序
+                      <select
+                        value={feedSort}
+                        onChange={(e) => {
+                          setFeedPage(1)
+                          setFeedSort(e.target.value as FeedSort)
+                        }}
+                        className="mt-1 w-full rounded-lg bg-slate-900 border border-white/10 px-2 py-2 text-xs text-slate-200"
+                      >
+                        {FEED_SORT_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-slate-500">
+                      最低相关性
+                      <select
+                        value={feedMinRel}
+                        onChange={(e) => {
+                          setFeedPage(1)
+                          setFeedMinRel(e.target.value)
+                        }}
+                        className="mt-1 w-full rounded-lg bg-slate-900 border border-white/10 px-2 py-2 text-xs text-slate-200"
+                      >
+                        <option value="">不限</option>
+                        <option value="0.5">≥ 50%</option>
+                        <option value="0.7">≥ 70%</option>
+                        <option value="0.85">≥ 85%</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-400 sm:col-span-2 lg:col-span-2 mt-4 sm:mt-6">
+                      <input
+                        type="checkbox"
+                        checked={feedTodayOnly}
+                        onChange={(e) => {
+                          setFeedPage(1)
+                          setFeedTodayOnly(e.target.checked)
+                        }}
+                        className="rounded border-white/20"
+                      />
+                      仅今日新增
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={resetFeedFilters}
+                    className="text-[11px] text-slate-500 hover:text-cyan-400"
+                  >
+                    重置筛选
+                  </button>
+                </div>
+                <PaginationBar
+                  page={feed.data?.page ?? feedPage}
+                  pageSize={feed.data?.page_size ?? 20}
+                  total={feed.data?.total ?? 0}
+                  onPage={setFeedPage}
+                />
                 <div className="space-y-3">
                   {(feed.data?.items || []).map((item) => (
-                    <FeedCard key={item.id} item={item} />
+                    <FeedCard
+                      key={item.id}
+                      item={item}
+                      onRemove={(id) => deleteFeedItem.mutate(id)}
+                    />
                   ))}
                   {(feed.data?.items || []).length === 0 && (
                     <CardSpotlight className="p-8 text-center">
@@ -403,6 +803,12 @@ export default function App() {
                     </CardSpotlight>
                   )}
                 </div>
+                <PaginationBar
+                  page={feed.data?.page ?? feedPage}
+                  pageSize={feed.data?.page_size ?? 20}
+                  total={feed.data?.total ?? 0}
+                  onPage={setFeedPage}
+                />
               </div>
             )}
 
@@ -438,6 +844,9 @@ export default function App() {
                       <ManageRow
                         key={w.id}
                         label={`# ${w.keyword}`}
+                        enabled={w.enabled}
+                        toggling={togglingWatchId === w.id}
+                        onToggle={() => patchWatch.mutate({ id: w.id, enabled: !w.enabled })}
                         onDelete={() => setConfirmDelete({ type: 'watch', id: w.id, label: w.keyword })}
                         deleting={deletingWatchId === w.id}
                       />
@@ -509,19 +918,83 @@ export default function App() {
               <div className="space-y-3">
                 <AlertsToolbar
                   unreadCount={unreadCount}
-                  onReadAll={() => api.markAllRead().then(() => qc.invalidateQueries({ queryKey: ['notifications'] }))}
+                  readFilter={notifReadFilter}
+                  onReadFilterChange={(f) => {
+                    setNotifPage(1)
+                    setNotifReadFilter(f)
+                  }}
+                  onReadAll={() => api.markAllRead().then(() => invalidateNotifications())}
+                  onClear={() => setConfirmClear('notifications')}
+                  clearing={clearNotifications.isPending}
                 />
-                {(notifications.data || []).map((n) => (
-                  <NotificationCard key={n.id} note={n} onRead={(id) => markRead.mutate(id)} />
+                <PaginationBar
+                  page={notifications.data?.page ?? notifPage}
+                  pageSize={notifications.data?.page_size ?? 20}
+                  total={notifications.data?.total ?? 0}
+                  onPage={setNotifPage}
+                />
+                {(notifications.data?.items || []).map((n) => (
+                  <NotificationCard
+                    key={n.id}
+                    note={n}
+                    onRead={(id) => markRead.mutate(id)}
+                    onDelete={(id) => deleteNotification.mutate(id)}
+                  />
                 ))}
-                {(notifications.data || []).length === 0 && (
+                {(notifications.data?.items || []).length === 0 && (
                   <CardSpotlight className="p-8 text-center text-sm text-slate-500">暂无通知</CardSpotlight>
                 )}
+                <PaginationBar
+                  page={notifications.data?.page ?? notifPage}
+                  pageSize={notifications.data?.page_size ?? 20}
+                  total={notifications.data?.total ?? 0}
+                  onPage={setNotifPage}
+                />
               </div>
             )}
           </section>
         </main>
       </div>
+
+      {confirmClear && (
+        <div
+          role="presentation"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          onClick={() => setConfirmClear(null)}
+        >
+          <CardSpotlight className="w-full max-w-sm p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-display font-semibold text-white">
+              {confirmClear === 'feed' ? '清空热点流？' : '清空全部通知？'}
+            </h3>
+            <p className="text-sm text-slate-400 mt-2">
+              {confirmClear === 'feed'
+                ? '将移除当前热点流中的全部条目（保留底层去重记录，同一链接通常不会再次进入流）。此操作不可撤销。'
+                : '将永久删除所有通知记录。此操作不可撤销。'}
+            </p>
+            <div className="mt-4 flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setConfirmClear(null)}
+                className="px-4 py-2 rounded-lg text-sm text-slate-300 hover:bg-white/5"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const kind = confirmClear
+                  setConfirmClear(null)
+                  if (kind === 'feed') clearFeed.mutate()
+                  else clearNotifications.mutate()
+                }}
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-rose-500/90 text-white hover:bg-rose-500"
+              >
+                确认清空
+              </button>
+            </div>
+          </CardSpotlight>
+        </div>
+      )}
 
       {confirmDelete && (
         <div
@@ -562,7 +1035,17 @@ export default function App() {
   )
 }
 
-function RadarFeedHeader({ unread, total }: { unread: number; total: number }) {
+function RadarFeedHeader({
+  unread,
+  total,
+  onClear,
+  clearing,
+}: {
+  unread: number
+  total: number
+  onClear: () => void
+  clearing: boolean
+}) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div>
@@ -571,24 +1054,69 @@ function RadarFeedHeader({ unread, total }: { unread: number; total: number }) {
           {unread > 0 ? `有 ${unread} 条新通知等你处理` : '保持刷新，有料会弹上来'}
         </p>
       </div>
-      <span className="text-xs font-mono text-slate-500">已鉴别 {total} 条</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-mono text-slate-500">当前筛选 {total} 条</span>
+        {total > 0 && (
+          <button
+            type="button"
+            disabled={clearing}
+            onClick={onClear}
+            className="text-xs text-rose-400/90 hover:text-rose-300 min-h-[36px] px-2 disabled:opacity-40"
+          >
+            清空热点流
+          </button>
+        )}
+      </div>
     </div>
   )
 }
 
-function AlertsToolbar({ unreadCount, onReadAll }: { unreadCount: number; onReadAll: () => void }) {
+function AlertsToolbar({
+  unreadCount,
+  readFilter,
+  onReadFilterChange,
+  onReadAll,
+  onClear,
+  clearing,
+}: {
+  unreadCount: number
+  readFilter: 'all' | 'unread' | 'read'
+  onReadFilterChange: (f: 'all' | 'unread' | 'read') => void
+  onReadAll: () => void
+  onClear: () => void
+  clearing: boolean
+}) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-display text-xl font-semibold text-white">通知中心</h2>
-      {unreadCount > 0 && (
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={readFilter}
+          onChange={(e) => onReadFilterChange(e.target.value as 'all' | 'unread' | 'read')}
+          className="rounded-lg bg-slate-900 border border-white/10 px-2 py-2 text-xs text-slate-200 min-h-[36px]"
+        >
+          <option value="all">全部</option>
+          <option value="unread">未读</option>
+          <option value="read">已读</option>
+        </select>
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            onClick={onReadAll}
+            className="text-xs text-cyan-400 hover:text-cyan-300 min-h-[36px] px-2"
+          >
+            全部标为已读
+          </button>
+        )}
         <button
           type="button"
-          onClick={onReadAll}
-          className="text-xs text-cyan-400 hover:text-cyan-300 min-h-[44px] px-2"
+          disabled={clearing}
+          onClick={onClear}
+          className="text-xs text-rose-400/90 hover:text-rose-300 min-h-[36px] px-2 disabled:opacity-40"
         >
-          全部标为已读
+          清空通知
         </button>
-      )}
+      </div>
     </div>
   )
 }

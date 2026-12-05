@@ -93,6 +93,8 @@ def _tweet_to_candidate(tw: dict, *, official: bool) -> RawCandidate | None:
     views = _int_field(
         tw, "viewCount", "views", "impression_count", "view_count", "impressions"
     )
+    retweets = _int_field(tw, "retweetCount", "retweet_count", "retweets")
+    replies = _int_field(tw, "replyCount", "reply_count", "replies")
     is_off = official or is_official_handle(username)
 
     title = text[:120] + ("…" if len(text) > 120 else "")
@@ -107,6 +109,8 @@ def _tweet_to_candidate(tw: dict, *, official: bool) -> RawCandidate | None:
         content_kind="social",
         view_count=views,
         like_count=likes,
+        retweet_count=retweets,
+        reply_count=replies,
         is_reply=_is_reply(tw),
         is_official=is_off,
     )

@@ -20,8 +20,27 @@ class RawCandidate:
     search_plan: str = ""
     view_count: int | None = None
     like_count: int | None = None
+    retweet_count: int | None = None
+    reply_count: int | None = None
+    danmaku_count: int | None = None
+    favorite_count: int | None = None
+    coin_count: int | None = None
     is_reply: bool = False
     is_official: bool = False
+
+    def metrics_dict(self) -> dict[str, int]:
+        """入库用的互动指标（键名与 Feed API EngagementOut 一致）。"""
+        mapping: list[tuple[str, int | None]] = [
+            ("views", self.view_count),
+            ("likes", self.like_count),
+            ("retweets", self.retweet_count),
+            ("replies", self.reply_count),
+            ("danmaku", self.danmaku_count),
+            ("favorites", self.favorite_count),
+            ("coins", self.coin_count),
+        ]
+        out = {k: v for k, v in mapping if v is not None}
+        return out
 
     @staticmethod
     def url_hash(url: str) -> str:

@@ -13,23 +13,100 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import get_settings
 from app.database import get_db
 from app.models import DomainDigest, EnrichedItem, JobRun, MonitorDomain, Notification, RawItem, WatchKeyword
+from app.collectors.official_accounts import is_official_handle
 from app.schemas import (
+    DashboardStats,
     DomainCreate,
     DomainOut,
     DomainPatch,
+    EngagementOut,
     EnrichedFeedItem,
     FeedPage,
     HealthOut,
     JobRunOut,
     JobTriggerRequest,
     NotificationOut,
+    NotificationPage,
     WatchCreate,
     WatchOut,
+    WatchPatch,
 )
 from app.services.notify import subscribe, unsubscribe
 from app.services.pipeline import run_domain_job, run_watch_job
+from app.services.time_cn import cn_today_start_naive_utc
 
 router = APIRouter(prefix="/api/v1")
+
+FEED_SORTS = frozenset(
+    {"fetched_desc", "fetched_asc", "published_desc", "published_asc", "relevance_desc", "relevance_asc"}
+)
+
+
+def _feed_item_from_row(db: Session, en: EnrichedItem) -> EnrichedFeedItem:
+    raw = en.raw_item
+    watch_kw = db.get(WatchKeyword, raw.watch_keyword_id) if raw.watch_keyword_id else None
+    domain = db.get(MonitorDomain, raw.domain_id) if raw.domain_id else None
+    flags = json.loads(en.flags_json or "[]")
+    ai_payload = json.loads(en.ai_payload_json or "{}")
+    metrics_raw = json.loads(getattr(raw, "metrics_json", None) or "{}")
+    engagement = None
+    if isinstance(metrics_raw, dict) and metrics_raw:
+        engagement = EngagementOut.model_validate(metrics_raw)
+    return EnrichedFeedItem(
+        id=en.id,
+        source=raw.source,
+        author=raw.author or "",
+        url=raw.url,
+        title=raw.title,
+        summary_zh=en.summary_zh,
+        relevance_score=en.relevance_score,
+        keyword_mentioned=bool(ai_payload.get("keyword_mentioned")),
+        relation_zh=str(ai_payload.get("relation_zh") or en.reason_zh or ""),
+        flags=flags,
+        published_at=raw.published_at,
+        fetched_at=raw.fetched_at,
+        engagement=engagement,
+        is_official=raw.source == "x" and is_official_handle(raw.author or ""),
+        created_at=en.created_at,
+        watch_keyword=watch_kw.keyword if watch_kw else None,
+        domain_name=domain.name if domain else None,
+    )
+
+
+def _detach_notifications_for_enriched(db: Session, enriched_ids: list[int]) -> None:
+    if not enriched_ids:
+        return
+    db.execute(
+        update(Notification)
+        .where(Notification.enriched_item_id.in_(enriched_ids))
+        .values(enriched_item_id=None)
+    )
+
+
+@router.get("/stats", response_model=DashboardStats)
+def dashboard_stats(db: Session = Depends(get_db)) -> DashboardStats:
+    today_start = cn_today_start_naive_utc()
+    feed_base = (
+        select(func.count(EnrichedItem.id))
+        .join(RawItem, EnrichedItem.raw_item_id == RawItem.id)
+        .where(EnrichedItem.is_relevant.is_(True))
+    )
+    feed_total = db.scalar(feed_base) or 0
+    feed_today = (
+        db.scalar(feed_base.where(EnrichedItem.created_at >= today_start)) or 0
+    )
+    watches_total = db.scalar(select(func.count(WatchKeyword.id))) or 0
+    watches_enabled = db.scalar(select(func.count(WatchKeyword.id)).where(WatchKeyword.enabled.is_(True))) or 0
+    notifications_unread = (
+        db.scalar(select(func.count(Notification.id)).where(Notification.read.is_(False))) or 0
+    )
+    return DashboardStats(
+        feed_total=feed_total,
+        feed_today=feed_today,
+        watches_enabled=watches_enabled,
+        watches_total=watches_total,
+        notifications_unread=notifications_unread,
+    )
 
 
 @router.get("/health", response_model=HealthOut)
@@ -59,6 +136,18 @@ def create_watch(body: WatchCreate, db: Session = Depends(get_db)) -> WatchOut:
         return WatchOut.model_validate(existing)
     row = WatchKeyword(keyword=kw)
     db.add(row)
+    db.commit()
+    db.refresh(row)
+    return WatchOut.model_validate(row)
+
+
+@router.patch("/watches/{watch_id}", response_model=WatchOut)
+def patch_watch(watch_id: int, body: WatchPatch, db: Session = Depends(get_db)) -> WatchOut:
+    row = db.get(WatchKeyword, watch_id)
+    if not row:
+        raise HTTPException(404, "watch not found")
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(row, field, value)
     db.commit()
     db.refresh(row)
     return WatchOut.model_validate(row)
@@ -133,65 +222,114 @@ def feed(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     source: Optional[str] = None,
+    watch_keyword: Optional[str] = None,
+    today_only: bool = False,
+    min_relevance: Optional[float] = Query(None, ge=0.0, le=1.0),
+    sort: str = Query("fetched_desc"),
     db: Session = Depends(get_db),
 ) -> FeedPage:
+    if sort not in FEED_SORTS:
+        raise HTTPException(400, f"invalid sort, allowed: {sorted(FEED_SORTS)}")
+
+    filters = [EnrichedItem.is_relevant.is_(True)]
+    if source:
+        filters.append(RawItem.source == source)
+    if watch_keyword:
+        kw = watch_keyword.strip()
+        filters.append(WatchKeyword.keyword == kw)
+    if today_only:
+        filters.append(EnrichedItem.created_at >= cn_today_start_naive_utc())
+    if min_relevance is not None:
+        filters.append(EnrichedItem.relevance_score >= min_relevance)
+
+    count_stmt = (
+        select(func.count(EnrichedItem.id))
+        .select_from(EnrichedItem)
+        .join(RawItem, EnrichedItem.raw_item_id == RawItem.id)
+    )
+    if watch_keyword:
+        count_stmt = count_stmt.join(WatchKeyword, RawItem.watch_keyword_id == WatchKeyword.id)
+    count_stmt = count_stmt.where(*filters)
+    total = db.scalar(count_stmt) or 0
+
     q = (
         select(EnrichedItem)
         .join(RawItem, EnrichedItem.raw_item_id == RawItem.id)
         .options(joinedload(EnrichedItem.raw_item))
-        .where(EnrichedItem.is_relevant.is_(True))
-        .order_by(EnrichedItem.id.desc())
+        .where(*filters)
     )
-    if source:
-        q = q.where(RawItem.source == source)
-    count_stmt = (
-        select(func.count(EnrichedItem.id))
-        .join(RawItem, EnrichedItem.raw_item_id == RawItem.id)
-        .where(EnrichedItem.is_relevant.is_(True))
-    )
-    if source:
-        count_stmt = count_stmt.where(RawItem.source == source)
-    total = db.scalar(count_stmt) or 0
-    rows = db.scalars(q.offset((page - 1) * page_size).limit(page_size)).unique().all()
+    if watch_keyword:
+        q = q.join(WatchKeyword, RawItem.watch_keyword_id == WatchKeyword.id)
 
-    items: list[EnrichedFeedItem] = []
-    for en in rows:
-        raw = en.raw_item
-        watch_kw = db.get(WatchKeyword, raw.watch_keyword_id) if raw.watch_keyword_id else None
-        domain = db.get(MonitorDomain, raw.domain_id) if raw.domain_id else None
-        flags = json.loads(en.flags_json or "[]")
-        ai_payload = json.loads(en.ai_payload_json or "{}")
-        items.append(
-            EnrichedFeedItem(
-                id=en.id,
-                source=raw.source,
-                author=raw.author or "",
-                url=raw.url,
-                title=raw.title,
-                summary_zh=en.summary_zh,
-                relevance_score=en.relevance_score,
-                keyword_mentioned=bool(ai_payload.get("keyword_mentioned")),
-                relation_zh=str(ai_payload.get("relation_zh") or en.reason_zh or ""),
-                flags=flags,
-                published_at=raw.published_at,
-                created_at=en.created_at,
-                watch_keyword=watch_kw.keyword if watch_kw else None,
-                domain_name=domain.name if domain else None,
-            )
-        )
+    if sort == "fetched_desc":
+        q = q.order_by(RawItem.fetched_at.desc(), EnrichedItem.id.desc())
+    elif sort == "fetched_asc":
+        q = q.order_by(RawItem.fetched_at.asc(), EnrichedItem.id.asc())
+    elif sort == "published_desc":
+        q = q.order_by(RawItem.published_at.desc().nulls_last(), EnrichedItem.id.desc())
+    elif sort == "published_asc":
+        q = q.order_by(RawItem.published_at.asc().nulls_first(), EnrichedItem.id.asc())
+    elif sort == "relevance_desc":
+        q = q.order_by(EnrichedItem.relevance_score.desc(), EnrichedItem.id.desc())
+    else:
+        q = q.order_by(EnrichedItem.relevance_score.asc(), EnrichedItem.id.asc())
+
+    rows = db.scalars(q.offset((page - 1) * page_size).limit(page_size)).unique().all()
+    items = [_feed_item_from_row(db, en) for en in rows]
     return FeedPage(items=items, total=total, page=page, page_size=page_size)
 
 
-@router.get("/notifications", response_model=list[NotificationOut])
+@router.delete("/feed/{enriched_id}")
+def delete_feed_item(enriched_id: int, db: Session = Depends(get_db)) -> dict:
+    row = db.get(EnrichedItem, enriched_id)
+    if not row or not row.is_relevant:
+        raise HTTPException(404, "feed item not found")
+    _detach_notifications_for_enriched(db, [enriched_id])
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/feed")
+def clear_feed(db: Session = Depends(get_db)) -> dict:
+    ids = list(
+        db.scalars(select(EnrichedItem.id).where(EnrichedItem.is_relevant.is_(True))).all()
+    )
+    _detach_notifications_for_enriched(db, ids)
+    if ids:
+        db.execute(delete(EnrichedItem).where(EnrichedItem.id.in_(ids)))
+    db.commit()
+    return {"ok": True, "count": len(ids)}
+
+
+@router.get("/notifications", response_model=NotificationPage)
 def list_notifications(
-    unread_only: bool = False,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    read_filter: str = Query("all", pattern="^(all|unread|read)$"),
     db: Session = Depends(get_db),
-) -> list[NotificationOut]:
+) -> NotificationPage:
+    filters = []
+    if read_filter == "unread":
+        filters.append(Notification.read.is_(False))
+    elif read_filter == "read":
+        filters.append(Notification.read.is_(True))
+
+    count_stmt = select(func.count(Notification.id))
+    if filters:
+        count_stmt = count_stmt.where(*filters)
+    total = db.scalar(count_stmt) or 0
+
     q = select(Notification).order_by(Notification.id.desc())
-    if unread_only:
-        q = q.where(Notification.read.is_(False))
-    rows = db.scalars(q.limit(100)).all()
-    return [NotificationOut.model_validate(r) for r in rows]
+    if filters:
+        q = q.where(*filters)
+    rows = db.scalars(q.offset((page - 1) * page_size).limit(page_size)).all()
+    return NotificationPage(
+        items=[NotificationOut.model_validate(r) for r in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.patch("/notifications/{note_id}/read", response_model=NotificationOut)
@@ -212,6 +350,24 @@ def mark_all_read(db: Session = Depends(get_db)) -> dict:
         n.read = True
     db.commit()
     return {"ok": True, "count": len(notes)}
+
+
+@router.delete("/notifications/{note_id}")
+def delete_notification(note_id: int, db: Session = Depends(get_db)) -> dict:
+    row = db.get(Notification, note_id)
+    if not row:
+        raise HTTPException(404, "notification not found")
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/notifications")
+def clear_notifications(db: Session = Depends(get_db)) -> dict:
+    count = db.scalar(select(func.count(Notification.id))) or 0
+    db.execute(delete(Notification))
+    db.commit()
+    return {"ok": True, "count": count}
 
 
 @router.get("/notifications/stream")

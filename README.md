@@ -40,22 +40,25 @@ Open **http://127.0.0.1:5173** (API proxied to port 8000). If you see a blank pa
 
 ## Acceptance checks
 
-1. Under **监控管理**, add and **delete** keywords and domain scopes.
+1. Under **监控管理**, add keywords and domain scopes; **toggle** keywords off without deleting; delete when needed.
 2. Click **立即扫描** and confirm jobs in the log.
-3. Valid keys + fresh content → cards on the feed and notifications (SSE).
-4. Re-running a scan must not duplicate alerts for the same `external_id`.
+3. **热点流** shows stat cards, filters/sort/pagination, publish & fetch times, engagement chips (X/Bilibili) on newly ingested items.
+4. Valid keys + fresh content → feed cards and notifications (SSE); clear feed or notifications via UI.
+5. Re-running a scan must not duplicate alerts for the same `external_id`.
 
 ## API quick reference
 
 | Method | Path |
 |--------|------|
-| GET | `/api/v1/health` |
-| POST / DELETE | `/api/v1/watches` · `/api/v1/watches/{id}` |
+| GET | `/api/v1/health` · `/api/v1/stats` |
+| GET/POST/PATCH/DELETE | `/api/v1/watches` · `/api/v1/watches/{id}` |
 | POST / DELETE | `/api/v1/domains` · `/api/v1/domains/{id}` |
+| GET/DELETE | `/api/v1/feed` · `/api/v1/feed/{id}` |
+| GET/DELETE | `/api/v1/notifications` · `/api/v1/notifications/{id}` |
 | POST | `/api/v1/jobs/run` `{ "job_type": "all", "token": null }` |
 | GET | `/api/v1/notifications/stream` (SSE) |
 
-Deleting a watch or domain clears foreign-key links on stored items; historical feed rows are kept.
+Deleting a watch or domain clears foreign-key links on stored items. Clearing the feed removes `enriched_items` only; `raw_items` stay for dedup.
 
 ## Tests
 
