@@ -1,0 +1,109 @@
+from datetime import datetime
+from typing import List, Optional
+
+from pydantic import BaseModel, Field
+
+
+class WatchCreate(BaseModel):
+    keyword: str = Field(min_length=1, max_length=256)
+
+
+class WatchOut(BaseModel):
+    id: int
+    keyword: str
+    enabled: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class DomainCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    query_scope: str = Field(min_length=1, max_length=512)
+    interval_minutes: int = Field(default=120, ge=15, le=24 * 60)
+
+
+class DomainPatch(BaseModel):
+    name: Optional[str] = None
+    query_scope: Optional[str] = None
+    interval_minutes: Optional[int] = Field(default=None, ge=15, le=24 * 60)
+    enabled: Optional[bool] = None
+
+
+class DomainOut(BaseModel):
+    id: int
+    name: str
+    query_scope: str
+    interval_minutes: int
+    enabled: bool
+    last_run_at: Optional[datetime]
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class EnrichedFeedItem(BaseModel):
+    id: int
+    source: str
+    url: str
+    title: str
+    summary_zh: str
+    relevance_score: float
+    authenticity_score: float
+    flags: List[str]
+    published_at: Optional[datetime]
+    created_at: datetime
+    watch_keyword: Optional[str] = None
+    domain_name: Optional[str] = None
+
+
+class FeedPage(BaseModel):
+    items: List[EnrichedFeedItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class NotificationOut(BaseModel):
+    id: int
+    kind: str
+    title: str
+    body: str
+    url: str
+    read: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class JobRunOut(BaseModel):
+    id: int
+    job_type: str
+    status: str
+    message: str
+    meta_json: str
+    started_at: datetime
+    finished_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}
+
+
+class HealthOut(BaseModel):
+    status: str
+    watch_interval_minutes: int
+    last_watch_job: Optional[JobRunOut]
+    last_domain_job: Optional[JobRunOut]
+
+
+class JobTriggerRequest(BaseModel):
+    job_type: str = Field(default="all", pattern="^(all|watch|domain)$")
+    token: Optional[str] = None
+
+
+class VerdictJSON(BaseModel):
+    is_relevant: bool
+    relevance_score: float
+    authenticity_score: float
+    flags: List[str] = Field(default_factory=list)
+    summary_zh: str = ""
+    reason_zh: str = ""

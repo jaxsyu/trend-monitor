@@ -1,0 +1,13 @@
+feeds:
+  - name: Hacker News
+    url: https://hnrss.org/frontpage
+    lang: en
+  - name: OpenAI Blog
+    url: https://openai.com/blog/rss.xml
+    lang: en
+  - name: GitHub Blog
+    url: https://github.blog/feed/
+    lang: en
+  - name: Google AI Blog
+    url: https://blog.google/technology/ai/rss/
+    lang: en

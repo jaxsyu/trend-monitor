@@ -1,0 +1,15 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+sqlalchemy>=2.0.36
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
+httpx>=0.28.0
+feedparser>=6.0.11
+openai>=1.57.0
+apscheduler>=3.10.4
+python-dotenv>=1.0.1
+pyyaml>=6.0.2
+beautifulsoup4>=4.12.3
+pytest>=8.3.0
+pytest-asyncio>=0.24.0
+eval_type_backport>=0.2.2
