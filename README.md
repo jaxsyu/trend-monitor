@@ -66,4 +66,4 @@ cd backend && source .venv/bin/activate && pytest -q
 ## Notes
 
 - Email/Webhook notifiers are stubbed; only web notifications are implemented.
-- Agent Skill: [.cursor/skills/trend-monitor/SKILL.md](.cursor/skills/trend-monitor/SKILL.md)
+- Cursor Agent Skill is out of scope for the current phase; use REST API under `/api/v1` instead.

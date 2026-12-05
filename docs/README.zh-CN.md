@@ -80,4 +80,4 @@ cd backend && source .venv/bin/activate && pytest -q
 ## 说明
 
 - 邮件/Webhook 通知接口已预留，当前仅站内通知。
-- Cursor Agent Skill：`.cursor/skills/trend-monitor/SKILL.md`
+- 当前阶段专注 Web + API 核心能力，暂不封装 Cursor Agent Skill。
