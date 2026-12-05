@@ -1,0 +1,23 @@
+# 硬拒：百科、词典、静态资料页（不进库、不鉴别）
+blocked_domains:
+  - baike.baidu.com
+  - wikipedia.org
+  - wikidata.org
+  - mozilladocs.org
+  - docs.microsoft.com
+  - developer.mozilla.org
+
+blocked_path_fragments:
+  - /baike/
+  - /wiki/
+  - /w/index.php
+  - /zh-cn/learn/
+  - /dictionary/
+  - /translate
+
+# 标题/片段启发式（小写匹配）
+blocked_title_keywords:
+  - 百度百科
+  - 维基百科
+  - 免费编辑
+  - 词条

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlparse, urlunparse
@@ -15,6 +16,12 @@ class RawCandidate:
     text: str
     author: str
     published_at: datetime | None
+    content_kind: str = "unknown"
+    search_plan: str = ""
+    view_count: int | None = None
+    like_count: int | None = None
+    is_reply: bool = False
+    is_official: bool = False
 
     @staticmethod
     def url_hash(url: str) -> str:
@@ -29,9 +36,37 @@ def normalize_url(url: str) -> str:
     return urlunparse((parsed.scheme or "https", netloc, path, "", parsed.query, ""))
 
 
-def coarse_match(keyword: str, *texts: str) -> bool:
-    kw = keyword.lower().strip()
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def keyword_tokens(keyword: str) -> list[str]:
+    """用于 RSS 等被动源：全称 + 分段 + 中文昵称后缀（如 程序员鱼皮 → 鱼皮）。"""
+    kw = keyword.strip().lower()
     if not kw:
-        return False
+        return []
+    tokens: list[str] = [kw]
+    for part in re.split(r"[\s,，、/|+]+", kw):
+        if len(part) >= 2:
+            tokens.append(part)
+    if len(kw) >= 4 and _CJK_RE.search(kw):
+        if len(kw) >= 2:
+            tokens.append(kw[-2:])
+        if len(kw) >= 5:
+            tokens.append(kw[-3:])
+    return list(dict.fromkeys(t for t in tokens if len(t) >= 2))
+
+
+def source_uses_query_scope(source: str) -> bool:
+    """采集时已带关键词的源，无需再做全文子串粗筛。"""
+    return source in ("x", "bilibili") or source.startswith("search_")
+
+
+def terms_match_blob(terms: list[str], *texts: str, author: str = "") -> bool:
     blob = " ".join(t for t in texts if t).lower()
-    return kw in blob
+    if author:
+        blob = f"{blob} {author.lower()}"
+    return any(t.strip().lower() in blob for t in terms if t.strip())
+
+
+def coarse_match(keyword: str, *texts: str, author: str = "") -> bool:
+    return terms_match_blob(keyword_tokens(keyword), *texts, author=author)

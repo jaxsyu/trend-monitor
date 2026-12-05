@@ -1,6 +1,6 @@
 # Trend Monitor
 
-Lightweight trend radar: keyword alerts and domain digests with **DeepSeek** verdicts (relevance + authenticity) and in-app notifications.
+Lightweight trend radar: keyword alerts and domain digests with **DeepSeek** query expansion, multi-source collectors (X, Bilibili WBI, RSS, DDG/Bing news search), and relevance verdicts, plus in-app notifications.
 
 **中文文档**: [docs/README.zh-CN.md](docs/README.zh-CN.md)
 

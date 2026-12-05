@@ -1,77 +1,197 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 import httpx
 
 from app.collectors.base import RawCandidate
+from app.collectors.official_accounts import is_official_handle, official_handles_for_keyword
 from app.config import get_settings
+
+if TYPE_CHECKING:
+    from app.schemas import QueryExpansionJSON
 
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.twitterapi.io/twitter/tweet/advanced_search"
 
 
-def fetch_x_candidates(query: str, limit: int = 15) -> list[RawCandidate]:
+def _int_field(data: dict, *keys: str) -> int | None:
+    for key in keys:
+        if key not in data or data[key] is None:
+            continue
+        try:
+            return int(data[key])
+        except (TypeError, ValueError):
+            continue
+    for nested in ("public_metrics", "metrics", "statistics"):
+        sub = data.get(nested)
+        if isinstance(sub, dict):
+            val = _int_field(sub, *keys)
+            if val is not None:
+                return val
+    return None
+
+
+def _is_reply(tw: dict) -> bool:
+    for key in (
+        "inReplyToId",
+        "in_reply_to_status_id",
+        "inReplyToTweetId",
+        "in_reply_to_tweet_id",
+        "isReply",
+    ):
+        if tw.get(key):
+            return True
+    return bool(tw.get("referenced_tweets"))
+
+
+def _since_clause() -> str:
+    settings = get_settings()
+    since = (datetime.now(timezone.utc) - timedelta(days=settings.max_content_age_days)).strftime(
+        "%Y-%m-%d"
+    )
+    return f"since:{since}"
+
+
+def _build_query(keyword: str, *, official: bool = False) -> str:
+    settings = get_settings()
+    if official:
+        suffix = "-filter:replies"
+        parts = [keyword.strip(), _since_clause(), suffix]
+    else:
+        suffix = settings.x_query_suffix.strip()
+        parts = [keyword.strip(), _since_clause()]
+        if suffix:
+            parts.append(suffix)
+    return " ".join(p for p in parts if p)
+
+
+def _tweet_to_candidate(tw: dict, *, official: bool) -> RawCandidate | None:
+    tweet_id = str(tw.get("id") or tw.get("tweet_id") or "")
+    if not tweet_id:
+        return None
+    user = tw.get("author") or tw.get("user") or {}
+    username = (
+        user.get("userName")
+        or user.get("username")
+        or user.get("screen_name")
+        or tw.get("author_username")
+        or ""
+    )
+    text = (tw.get("text") or tw.get("full_text") or "").strip()
+    url = tw.get("url") or tw.get("twitterUrl")
+    if not url and username:
+        url = f"https://x.com/{username}/status/{tweet_id}"
+    if not url:
+        url = f"https://x.com/i/web/status/{tweet_id}"
+
+    published = _parse_time(tw.get("createdAt") or tw.get("created_at"))
+    likes = _int_field(tw, "likeCount", "favorite_count", "likes", "like_count")
+    views = _int_field(
+        tw, "viewCount", "views", "impression_count", "view_count", "impressions"
+    )
+    is_off = official or is_official_handle(username)
+
+    title = text[:120] + ("…" if len(text) > 120 else "")
+    return RawCandidate(
+        external_id=f"x:{tweet_id}",
+        source="x",
+        url=url,
+        title=title or f"Tweet {tweet_id}",
+        text=text,
+        author=username,
+        published_at=published,
+        content_kind="social",
+        view_count=views,
+        like_count=likes,
+        is_reply=_is_reply(tw),
+        is_official=is_off,
+    )
+
+
+def _search_api(query: str, limit: int) -> list[dict]:
     settings = get_settings()
     api_key = settings.twitterapi_io_api_key.strip()
     if not api_key:
-        logger.warning("TWITTERAPI_IO_API_KEY not set, skip X collector")
         return []
-
     params = {"query": query, "queryType": "Latest"}
     headers = {"X-API-Key": api_key}
-
     try:
         with httpx.Client(timeout=30.0) as client:
             resp = client.get(BASE_URL, params=params, headers=headers)
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:  # noqa: BLE001
-        logger.exception("X collector failed for query=%s: %s", query, exc)
+        logger.warning("X collector failed for query=%s: %s", query, exc)
         return []
 
     tweets = data.get("tweets") or data.get("data") or []
     if isinstance(tweets, dict):
         tweets = tweets.get("tweets") or []
+    return [tw for tw in tweets if isinstance(tw, dict)][: limit * 3]
 
+
+def fetch_x_candidates(
+    query: str,
+    limit: int = 15,
+    expansion: QueryExpansionJSON | None = None,
+) -> list[RawCandidate]:
+    settings = get_settings()
+    api_key = settings.twitterapi_io_api_key.strip()
+    if not api_key:
+        logger.warning("TWITTERAPI_IO_API_KEY not set, skip X collector")
+        return []
+
+    seen: set[str] = set()
     results: list[RawCandidate] = []
-    for tw in tweets[:limit]:
-        if not isinstance(tw, dict):
-            continue
-        tweet_id = str(tw.get("id") or tw.get("tweet_id") or "")
-        if not tweet_id:
-            continue
-        user = tw.get("author") or tw.get("user") or {}
-        username = (
-            user.get("userName")
-            or user.get("username")
-            or user.get("screen_name")
-            or tw.get("author_username")
-            or ""
-        )
-        text = (tw.get("text") or tw.get("full_text") or "").strip()
-        url = tw.get("url") or tw.get("twitterUrl")
-        if not url and username:
-            url = f"https://x.com/{username}/status/{tweet_id}"
-        if not url:
-            url = f"https://x.com/i/web/status/{tweet_id}"
 
-        published = _parse_time(tw.get("createdAt") or tw.get("created_at"))
-        title = text[:120] + ("…" if len(text) > 120 else "")
-        results.append(
-            RawCandidate(
-                external_id=f"x:{tweet_id}",
-                source="x",
-                url=url,
-                title=title or f"Tweet {tweet_id}",
-                text=text,
-                author=username,
-                published_at=published,
-            )
-        )
-    return results
+    handle_pool: set[str] = set()
+    if expansion:
+        handle_pool.update(h.lower().lstrip("@") for h in expansion.x_handles)
+
+    x_queries: list[str] = []
+    if expansion and expansion.x_search_queries:
+        x_queries.extend(expansion.x_search_queries)
+    x_queries.append(query)
+    x_queries = list(dict.fromkeys(q.strip() for q in x_queries if q.strip()))[:4]
+
+    def _add_from_search(q: str, cap: int, *, official: bool) -> None:
+        built = _build_query(q, official=official) if not q.lower().startswith("from:") else f"{q} {_since_clause()} -filter:replies"
+        for tw in _search_api(built, cap):
+            cand = _tweet_to_candidate(tw, official=official)
+            if cand and cand.author.lower() in handle_pool:
+                cand.is_official = True
+            if cand is None or cand.external_id in seen:
+                continue
+            seen.add(cand.external_id)
+            results.append(cand)
+            if len(results) >= limit:
+                return
+
+    per_q = max(4, limit // max(1, len(x_queries)))
+    for q in x_queries:
+        if len(results) >= limit:
+            break
+        official = q.lower().startswith("from:")
+        _add_from_search(q, per_q, official=official)
+
+    if len(results) >= limit:
+        return results[:limit]
+
+    per_official = max(3, limit // 3)
+    extra_handles = list(
+        dict.fromkeys((expansion.x_handles if expansion else []) + official_handles_for_keyword(query))
+    )
+    for handle in extra_handles:
+        if len(results) >= limit:
+            break
+        off_q = f"from:{handle.lstrip('@')}"
+        _add_from_search(off_q, per_official, official=True)
+
+    return results[:limit]
 
 
 def _parse_time(value: str | None) -> datetime | None:

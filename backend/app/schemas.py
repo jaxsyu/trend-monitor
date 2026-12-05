@@ -45,11 +45,13 @@ class DomainOut(BaseModel):
 class EnrichedFeedItem(BaseModel):
     id: int
     source: str
+    author: str = ""
     url: str
     title: str
     summary_zh: str
     relevance_score: float
-    authenticity_score: float
+    keyword_mentioned: bool = False
+    relation_zh: str = ""
     flags: List[str]
     published_at: Optional[datetime]
     created_at: datetime
@@ -100,10 +102,31 @@ class JobTriggerRequest(BaseModel):
     token: Optional[str] = None
 
 
+class QueryExpansionJSON(BaseModel):
+    aliases: List[str] = Field(default_factory=list)
+    search_queries: List[str] = Field(default_factory=list)
+    x_handles: List[str] = Field(default_factory=list)
+    x_search_queries: List[str] = Field(default_factory=list)
+    bilibili_mids: List[str] = Field(default_factory=list)
+    notes_zh: str = ""
+
+    def all_terms(self, keyword: str) -> List[str]:
+        terms = [keyword.strip(), *self.aliases, *self.search_queries]
+        out: list[str] = []
+        seen: set[str] = set()
+        for t in terms:
+            k = t.strip().lower()
+            if k and k not in seen:
+                seen.add(k)
+                out.append(k)
+        return out
+
+
 class VerdictJSON(BaseModel):
     is_relevant: bool
     relevance_score: float
-    authenticity_score: float
+    keyword_mentioned: bool = False
+    relation_zh: str = ""
     flags: List[str] = Field(default_factory=list)
     summary_zh: str = ""
     reason_zh: str = ""

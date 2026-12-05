@@ -1,0 +1,18 @@
+# 关键词（小写）→ X 官方账号 handle（不含 @）
+accounts:
+  nvidia:
+    - nvidia
+  deepseek:
+    - deepseek_ai
+  openai:
+    - OpenAI
+  google:
+    - Google
+  anthropic:
+    - AnthropicAI
+  meta:
+    - MetaAI
+  microsoft:
+    - Microsoft
+  apple:
+    - Apple

@@ -11,7 +11,11 @@ from app.database import Base
 class ItemSource(str, enum.Enum):
     X = "x"
     RSS = "rss"
-    WEB_SEARCH = "web_search"
+    WEB_SEARCH = "web_search"  # 历史数据兼容
+    SEARCH_NEWS = "search_news"
+    SEARCH_WEIBO = "search_weibo"
+    SEARCH_BILIBILI = "search_bilibili"
+    BILIBILI = "bilibili"
 
 
 class NotificationKind(str, enum.Enum):

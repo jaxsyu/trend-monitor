@@ -10,12 +10,15 @@ from sqlalchemy.orm import Session
 
 from app.collectors import (
     RawCandidate,
+    fetch_bilibili_candidates,
+    fetch_multi_search_candidates,
     fetch_rss_candidates,
-    fetch_web_search_candidates,
     fetch_x_candidates,
 )
-from app.collectors.base import coarse_match
+from app.collectors.prefilter import consume_drop_stats, prefilter_candidate, reset_drop_stats
 from app.config import get_settings
+from app.schemas import QueryExpansionJSON
+from app.services.query_expansion import clear_expansion_cache, expand_keyword
 from app.models import (
     DomainDigest,
     EnrichedItem,
@@ -55,26 +58,39 @@ def _save_raw(db: Session, cand: RawCandidate, watch_id: int | None, domain_id: 
         return None
 
 
-def _collect_for_query(query: str, include_search: bool) -> list[RawCandidate]:
+def _collect_for_query(
+    query: str,
+    include_search: bool,
+    expansion: QueryExpansionJSON | None = None,
+) -> tuple[list[RawCandidate], dict[str, int]]:
     settings = get_settings()
     limit = settings.max_items_per_keyword
-    seen: set[str] = set()
+    seen_ids: set[str] = set()
+    seen_urls: set[str] = set()
     out: list[RawCandidate] = []
+    reset_drop_stats()
 
-    for cand in fetch_x_candidates(query, limit=limit):
-        if cand.external_id not in seen:
-            seen.add(cand.external_id)
+    def _ingest(batch: list[RawCandidate]) -> None:
+        for cand in batch:
+            if cand.external_id in seen_ids:
+                continue
+            url_key = RawCandidate.url_hash(cand.url)
+            if url_key in seen_urls:
+                continue
+            if not prefilter_candidate(cand):
+                continue
+            seen_ids.add(cand.external_id)
+            seen_urls.add(url_key)
             out.append(cand)
-    for cand in fetch_rss_candidates(query, limit=limit):
-        if cand.external_id not in seen:
-            seen.add(cand.external_id)
-            out.append(cand)
+
+    search_cap = min(16, max(limit, 8))
     if include_search:
-        for cand in fetch_web_search_candidates(query, limit=min(8, limit)):
-            if cand.external_id not in seen:
-                seen.add(cand.external_id)
-                out.append(cand)
-    return out
+        _ingest(fetch_multi_search_candidates(query, limit_total=search_cap, expansion=expansion))
+    _ingest(fetch_bilibili_candidates(query, limit=settings.bilibili_search_limit, expansion=expansion))
+    _ingest(fetch_rss_candidates(query, limit=limit, expansion=expansion))
+    _ingest(fetch_x_candidates(query, limit=limit, expansion=expansion))
+
+    return out, consume_drop_stats()
 
 
 def run_watch_job(db: Session) -> JobRun:
@@ -85,27 +101,36 @@ def run_watch_job(db: Session) -> JobRun:
     db.refresh(run)
 
     watches = db.scalars(select(WatchKeyword).where(WatchKeyword.enabled.is_(True))).all()
-    stats = {"watches": len(watches), "new_items": 0, "notifications": 0, "errors": []}
+    stats: dict = {"watches": len(watches), "new_items": 0, "notifications": 0, "prefilter": {}, "errors": []}
 
     try:
+        clear_expansion_cache()
         for watch in watches:
-            candidates = _collect_for_query(watch.keyword, include_search=True)
+            expansion = expand_keyword(watch.keyword)
+            candidates, drops = _collect_for_query(watch.keyword, include_search=True, expansion=expansion)
+            for k, v in drops.items():
+                stats["prefilter"][k] = stats["prefilter"].get(k, 0) + v
             for cand in candidates:
-                if not coarse_match(watch.keyword, cand.title, cand.text):
-                    continue
                 raw = _save_raw(db, cand, watch.id, None)
                 if raw is None:
                     continue
                 stats["new_items"] += 1
-                verdict = judge_item(watch.keyword, cand.title, cand.text, cand.source, cand.url)
+                verdict = judge_item(
+                    watch.keyword,
+                    cand.title,
+                    cand.text,
+                    cand.source,
+                    cand.url,
+                    expansion=expansion,
+                )
                 enriched = EnrichedItem(
                     raw_item_id=raw.id,
                     is_relevant=verdict.is_relevant,
                     relevance_score=verdict.relevance_score,
-                    authenticity_score=verdict.authenticity_score,
+                    authenticity_score=0.0,
                     flags_json=json.dumps(verdict.flags, ensure_ascii=False),
                     summary_zh=verdict.summary_zh,
-                    reason_zh=verdict.reason_zh,
+                    reason_zh=verdict.relation_zh or verdict.reason_zh,
                     ai_payload_json=verdict.model_dump_json(),
                 )
                 db.add(enriched)
@@ -117,7 +142,7 @@ def run_watch_job(db: Session) -> JobRun:
                         db,
                         NotificationKind.KEYWORD_HIT,
                         title=f"「{watch.keyword}」命中：{verdict.summary_zh or cand.title}",
-                        body=verdict.reason_zh or cand.text[:500],
+                        body=verdict.relation_zh or verdict.reason_zh or cand.text[:500],
                         url=cand.url,
                         enriched_item_id=enriched.id,
                     )
@@ -150,7 +175,7 @@ def run_domain_job(db: Session) -> JobRun:
 
     now = datetime.now(timezone.utc)
     domains = db.scalars(select(MonitorDomain).where(MonitorDomain.enabled.is_(True))).all()
-    stats = {"domains": len(domains), "digests": 0, "errors": []}
+    stats: dict = {"domains": len(domains), "digests": 0, "prefilter": {}, "errors": []}
 
     try:
         for domain in domains:
@@ -159,7 +184,12 @@ def run_domain_job(db: Session) -> JobRun:
                 if elapsed_min < domain.interval_minutes:
                     continue
 
-            candidates = _collect_for_query(domain.query_scope, include_search=False)
+            domain_expansion = expand_keyword(domain.query_scope)
+            candidates, drops = _collect_for_query(
+                domain.query_scope, include_search=True, expansion=domain_expansion
+            )
+            for k, v in drops.items():
+                stats["prefilter"][k] = stats["prefilter"].get(k, 0) + v
             saved: list[dict] = []
             for cand in candidates[: settings.max_items_per_keyword * 2]:
                 raw = _save_raw(db, cand, None, domain.id)

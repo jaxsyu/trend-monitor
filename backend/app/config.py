@@ -26,11 +26,21 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-chat"
     max_items_per_keyword: int = 15
     relevance_threshold: float = 0.7
-    authenticity_threshold: float = 0.6
     web_search_min_interval_seconds: int = 60
 
+    max_content_age_days: int = 10
+    search_engines: str = "duckduckgo,bing"
+    search_plans_enabled: str = "news_general,news_en"
+    bilibili_search_limit: int = 8
+    url_policy_path: Path = _BACKEND_ROOT / "config" / "url_policy.yaml"
+    official_x_accounts_path: Path = _BACKEND_ROOT / "config" / "official_x_accounts.yaml"
+
+    x_min_likes: int = 50
+    x_min_views: int = 1000
+    x_query_suffix: str = "-filter:replies min_faves:50"
+
     feeds_yaml: Path = _BACKEND_ROOT / "config" / "feeds.yaml"
-    prompt_version: str = "v1"
+    prompt_version: str = "v2"
 
 
 @lru_cache

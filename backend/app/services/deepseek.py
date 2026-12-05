@@ -7,7 +7,7 @@ from pathlib import Path
 from openai import OpenAI
 
 from app.config import get_settings
-from app.schemas import VerdictJSON
+from app.schemas import QueryExpansionJSON, VerdictJSON
 
 logger = logging.getLogger(__name__)
 
@@ -55,11 +55,29 @@ def _chat_json(system: str, user: str) -> dict:
         return {}
 
 
-def judge_item(keyword: str, title: str, text: str, source: str, url: str) -> VerdictJSON:
-    system = _read_prompt("verdict_v1.txt")
+def _verdict_prompt_name() -> str:
+    settings = get_settings()
+    ver = settings.prompt_version
+    candidate = f"verdict_{ver}.txt"
+    path = _PROMPTS_DIR / candidate
+    if path.exists():
+        return candidate
+    return "verdict_v2.txt"
+
+
+def judge_item(
+    keyword: str,
+    title: str,
+    text: str,
+    source: str,
+    url: str,
+    expansion: QueryExpansionJSON | None = None,
+) -> VerdictJSON:
+    system = _read_prompt(_verdict_prompt_name())
     user = json.dumps(
         {
             "keyword": keyword,
+            "query_expansion": (expansion.model_dump() if expansion else {}),
             "source": source,
             "url": url,
             "title": title,
@@ -72,7 +90,6 @@ def judge_item(keyword: str, title: str, text: str, source: str, url: str) -> Ve
         return VerdictJSON(
             is_relevant=False,
             relevance_score=0.0,
-            authenticity_score=0.0,
             flags=["ai_unavailable"],
             summary_zh="",
             reason_zh="AI 服务未配置或调用失败",
@@ -83,7 +100,6 @@ def judge_item(keyword: str, title: str, text: str, source: str, url: str) -> Ve
         return VerdictJSON(
             is_relevant=False,
             relevance_score=0.0,
-            authenticity_score=0.0,
             flags=["ai_parse_error"],
             summary_zh="",
             reason_zh="AI 返回格式异常",
@@ -102,12 +118,10 @@ def generate_domain_digest(domain_scope: str, candidates: list[dict]) -> dict:
 
 def passes_verdict(verdict: VerdictJSON) -> bool:
     settings = get_settings()
-    blocked = {"likely_fake", "spam"}
+    blocked = {"spam", "reference_not_hot", "off_topic"}
     if not verdict.is_relevant:
         return False
     if verdict.relevance_score < settings.relevance_threshold:
-        return False
-    if verdict.authenticity_score < settings.authenticity_threshold:
         return False
     if blocked.intersection(set(verdict.flags)):
         return False

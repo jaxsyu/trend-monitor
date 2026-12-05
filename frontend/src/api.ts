@@ -18,11 +18,13 @@ export type Domain = {
 export type FeedItem = {
   id: number
   source: string
+  author?: string
   url: string
   title: string
   summary_zh: string
   relevance_score: number
-  authenticity_score: number
+  keyword_mentioned?: boolean
+  relation_zh?: string
   flags: string[]
   published_at: string | null
   created_at: string

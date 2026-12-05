@@ -11,3 +11,6 @@ feeds:
   - name: Google AI Blog
     url: https://blog.google/technology/ai/rss/
     lang: en
+  - name: NVIDIA Newsroom
+    url: https://nvidianews.nvidia.com/cats/press_release.xml
+    lang: en

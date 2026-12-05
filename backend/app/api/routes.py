@@ -160,15 +160,18 @@ def feed(
         watch_kw = db.get(WatchKeyword, raw.watch_keyword_id) if raw.watch_keyword_id else None
         domain = db.get(MonitorDomain, raw.domain_id) if raw.domain_id else None
         flags = json.loads(en.flags_json or "[]")
+        ai_payload = json.loads(en.ai_payload_json or "{}")
         items.append(
             EnrichedFeedItem(
                 id=en.id,
                 source=raw.source,
+                author=raw.author or "",
                 url=raw.url,
                 title=raw.title,
                 summary_zh=en.summary_zh,
                 relevance_score=en.relevance_score,
-                authenticity_score=en.authenticity_score,
+                keyword_mentioned=bool(ai_payload.get("keyword_mentioned")),
+                relation_zh=str(ai_payload.get("relation_zh") or en.reason_zh or ""),
                 flags=flags,
                 published_at=raw.published_at,
                 created_at=en.created_at,

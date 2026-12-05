@@ -9,20 +9,46 @@ import { cn } from './lib/utils'
 
 type Tab = 'radar' | 'outpost' | 'alerts'
 
+const SOURCE_LABELS: Record<string, string> = {
+  x: 'X / Twitter',
+  rss: 'RSS',
+  web_search: '网页搜索',
+  search_news: '新闻搜索',
+  search_weibo: '微博',
+  search_bilibili: '哔哩哔哩',
+  bilibili: '哔哩哔哩',
+}
+
+function sourceLabel(source: string) {
+  return SOURCE_LABELS[source] ?? source
+}
+
+function formatPublished(iso: string | null | undefined) {
+  if (!iso) return '时间未标注（检索结果）'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '时间未标注'
+  return d.toLocaleString('zh-CN', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'radar', label: '热点流', hint: '先看这里' },
   { id: 'outpost', label: '监控管理', hint: '关键词与领域' },
   { id: 'alerts', label: '通知', hint: '第一时间提醒' },
 ]
 
-function AuthBar({ score }: { score: number }) {
+function RelevanceBar({ score }: { score: number }) {
   const pct = Math.round(score * 100)
   const tone =
     score >= 0.75 ? 'from-cyan-400 to-cyan-300' : score >= 0.5 ? 'from-amber-400 to-amber-300' : 'from-rose-400 to-rose-300'
   return (
     <div className="mt-3">
       <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono">
-        <span>可信度</span>
+        <span>相关性</span>
         <span className="text-slate-300">{pct}%</span>
       </div>
       <div className="h-1 mt-1.5 rounded-full bg-slate-800 overflow-hidden">
@@ -37,16 +63,35 @@ function FeedCard({ item }: { item: FeedItem }) {
     <CardSpotlight className="p-4 md:p-5">
       <div className="flex flex-wrap gap-2 items-center">
         <span className="text-[10px] uppercase tracking-wider font-mono text-cyan-400/90 bg-cyan-400/10 px-2 py-0.5 rounded-md">
-          {item.source}
+          {sourceLabel(item.source)}
         </span>
         {item.watch_keyword && (
           <span className="text-[11px] text-violet-300 font-medium">#{item.watch_keyword}</span>
         )}
         {item.domain_name && <span className="text-[11px] text-slate-400">@{item.domain_name}</span>}
+        {item.author && item.source === 'x' && (
+          <span className="text-[11px] text-emerald-300/90">@{item.author.replace(/^@/, '')}</span>
+        )}
+        {item.keyword_mentioned !== undefined && (
+          <span
+            className={cn(
+              'text-[10px] font-mono px-2 py-0.5 rounded',
+              item.keyword_mentioned ? 'bg-violet-400/15 text-violet-300' : 'bg-slate-700/50 text-slate-400',
+            )}
+          >
+            {item.keyword_mentioned ? '含关键词字面' : '关联命中'}
+          </span>
+        )}
       </div>
-      <h3 className="font-display text-lg md:text-xl font-semibold text-slate-50 mt-2 leading-snug">{item.title}</h3>
+      <p className="text-[11px] text-slate-500 font-mono mt-2">{formatPublished(item.published_at)}</p>
+      <h3 className="font-display text-lg md:text-xl font-semibold text-slate-50 mt-1 leading-snug">{item.title}</h3>
       {item.summary_zh && <p className="text-sm text-slate-400 mt-2 leading-relaxed">{item.summary_zh}</p>}
-      <AuthBar score={item.authenticity_score} />
+      {item.relation_zh && (
+        <p className="text-sm text-slate-300/90 mt-2 leading-relaxed border-l-2 border-cyan-500/30 pl-3">
+          {item.relation_zh}
+        </p>
+      )}
+      <RelevanceBar score={item.relevance_score} />
       <a
         href={item.url}
         target="_blank"

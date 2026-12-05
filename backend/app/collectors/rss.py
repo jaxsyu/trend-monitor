@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
+
 import feedparser
 import yaml
 
-from app.collectors.base import RawCandidate, coarse_match
+from app.collectors.base import RawCandidate, terms_match_blob
 from app.config import get_settings
+
+if TYPE_CHECKING:
+    from app.schemas import QueryExpansionJSON
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +38,14 @@ def _load_feed_urls() -> list[tuple[str, str]]:
     return feeds
 
 
-def fetch_rss_candidates(keyword: str, limit: int = 20) -> list[RawCandidate]:
+def fetch_rss_candidates(
+    keyword: str,
+    limit: int = 20,
+    expansion: QueryExpansionJSON | None = None,
+) -> list[RawCandidate]:
+    settings = get_settings()
+    max_age = timedelta(days=settings.max_content_age_days)
+    now = datetime.now(timezone.utc)
     kw = keyword.lower()
     results: list[RawCandidate] = []
     for feed_name, feed_url in _load_feed_urls():
@@ -49,7 +61,8 @@ def fetch_rss_candidates(keyword: str, limit: int = 20) -> list[RawCandidate]:
             link = (entry.get("link") or "").strip()
             if not link:
                 continue
-            if kw and not coarse_match(keyword, title, summary):
+            terms = expansion.all_terms(keyword) if expansion else [kw]
+            if kw and not terms_match_blob(terms, title, summary):
                 continue
             external_id = f"rss:{RawCandidate.url_hash(link)}"
             published = None
@@ -58,6 +71,8 @@ def fetch_rss_candidates(keyword: str, limit: int = 20) -> list[RawCandidate]:
                     published = datetime(*entry.published_parsed[:6], tzinfo=timezone.utc)
                 except (TypeError, ValueError):
                     published = None
+            if published is None or now - published > max_age:
+                continue
             results.append(
                 RawCandidate(
                     external_id=external_id,
