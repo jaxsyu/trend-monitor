@@ -137,6 +137,12 @@ export default function App() {
   const [domainScope, setDomainScope] = useState('')
   const [jobToken, setJobToken] = useState('')
   const [showTokenField, setShowTokenField] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [deletingWatchId, setDeletingWatchId] = useState<number | null>(null)
+  const [deletingDomainId, setDeletingDomainId] = useState<number | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<
+    { type: 'watch'; id: number; label: string } | { type: 'domain'; id: number; label: string } | null
+  >(null)
 
   const health = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 60_000 })
   const watches = useQuery({ queryKey: ['watches'], queryFn: api.watches })
@@ -174,7 +180,13 @@ export default function App() {
 
   const deleteWatch = useMutation({
     mutationFn: (id: number) => api.deleteWatch(id),
-    onSuccess: invalidateMonitor,
+    onMutate: (id) => setDeletingWatchId(id),
+    onSuccess: () => {
+      setActionError(null)
+      invalidateMonitor()
+    },
+    onError: (err: Error) => setActionError(err.message || '删除关键词失败'),
+    onSettled: () => setDeletingWatchId(null),
   })
 
   const createDomain = useMutation({
@@ -193,7 +205,13 @@ export default function App() {
 
   const deleteDomain = useMutation({
     mutationFn: (id: number) => api.deleteDomain(id),
-    onSuccess: invalidateMonitor,
+    onMutate: (id) => setDeletingDomainId(id),
+    onSuccess: () => {
+      setActionError(null)
+      invalidateMonitor()
+    },
+    onError: (err: Error) => setActionError(err.message || '删除领域失败'),
+    onSettled: () => setDeletingDomainId(null),
   })
 
   const runJobs = useMutation({
@@ -345,6 +363,11 @@ export default function App() {
 
             {tab === 'outpost' && (
               <div className="space-y-6">
+                {actionError && (
+                  <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
+                    {actionError}
+                  </div>
+                )}
                 <CardSpotlight className="p-5">
                   <h2 className="font-display text-lg font-semibold text-white">关键词</h2>
                   <p className="text-xs text-slate-500 mt-1">模型名、产品名、你准备在内容里写的那个词。</p>
@@ -370,10 +393,8 @@ export default function App() {
                       <ManageRow
                         key={w.id}
                         label={`# ${w.keyword}`}
-                        onDelete={() => {
-                          if (confirm(`删除关键词「${w.keyword}」？`)) deleteWatch.mutate(w.id)
-                        }}
-                        deleting={deleteWatch.isPending}
+                        onDelete={() => setConfirmDelete({ type: 'watch', id: w.id, label: w.keyword })}
+                        deleting={deletingWatchId === w.id}
                       />
                     ))}
                     {(watches.data || []).length === 0 && (
@@ -413,10 +434,8 @@ export default function App() {
                         key={d.id}
                         label={`@ ${d.name}`}
                         meta={d.query_scope}
-                        onDelete={() => {
-                          if (confirm(`删除领域「${d.name}」？`)) deleteDomain.mutate(d.id)
-                        }}
-                        deleting={deleteDomain.isPending}
+                        onDelete={() => setConfirmDelete({ type: 'domain', id: d.id, label: d.name })}
+                        deleting={deletingDomainId === d.id}
                       />
                     ))}
                     {(domains.data || []).length === 0 && (
@@ -458,6 +477,42 @@ export default function App() {
           </section>
         </main>
       </div>
+
+      {confirmDelete && (
+        <div
+          role="presentation"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          onClick={() => setConfirmDelete(null)}
+        >
+          <CardSpotlight className="w-full max-w-sm p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-display font-semibold text-white">确认删除？</h3>
+            <p className="text-sm text-slate-400 mt-2">
+              {confirmDelete.type === 'watch' ? '关键词' : '领域'}「{confirmDelete.label}」将从监控列表移除，历史采集条目会保留。
+            </p>
+            <div className="mt-4 flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="px-4 py-2 rounded-lg text-sm text-slate-300 hover:bg-white/5"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const item = confirmDelete
+                  setConfirmDelete(null)
+                  if (item.type === 'watch') deleteWatch.mutate(item.id)
+                  else deleteDomain.mutate(item.id)
+                }}
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-rose-500/90 text-white hover:bg-rose-500"
+              >
+                删除
+              </button>
+            </div>
+          </CardSpotlight>
+        </div>
+      )}
     </div>
   )
 }

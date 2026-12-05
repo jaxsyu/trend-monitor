@@ -32,12 +32,24 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/watches \
   -d '{"keyword":"DeepSeek"}'
 ```
 
+### Remove keyword watch
+
+```bash
+curl -s -X DELETE http://127.0.0.1:8000/api/v1/watches/{id}
+```
+
 ### Add domain digest scope
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/v1/domains \
   -H 'Content-Type: application/json' \
   -d '{"name":"AI 编程","query_scope":"AI coding agents IDE","interval_minutes":120}'
+```
+
+### Remove domain
+
+```bash
+curl -s -X DELETE http://127.0.0.1:8000/api/v1/domains/{id}
 ```
 
 ### Trigger scan now

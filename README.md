@@ -40,9 +40,9 @@ Open **http://127.0.0.1:5173** (API proxied to port 8000). If you see a blank pa
 
 ## Acceptance checks
 
-1. Add keywords and a domain under **哨所配置 / Outpost**.
-2. Click **立即扫描 / Scan now** and confirm jobs in the log.
-3. Valid keys + fresh content → cards on the radar feed and notifications (SSE).
+1. Under **监控管理**, add and **delete** keywords and domain scopes.
+2. Click **立即扫描** and confirm jobs in the log.
+3. Valid keys + fresh content → cards on the feed and notifications (SSE).
 4. Re-running a scan must not duplicate alerts for the same `external_id`.
 
 ## API quick reference
@@ -50,10 +50,12 @@ Open **http://127.0.0.1:5173** (API proxied to port 8000). If you see a blank pa
 | Method | Path |
 |--------|------|
 | GET | `/api/v1/health` |
-| POST | `/api/v1/watches` `{ "keyword": "..." }` |
-| POST | `/api/v1/domains` `{ "name", "query_scope", "interval_minutes" }` |
-| POST | `/api/v1/jobs/run` `{ "job_type": "all" }` (`watch` / `domain` also supported) |
+| POST / DELETE | `/api/v1/watches` · `/api/v1/watches/{id}` |
+| POST / DELETE | `/api/v1/domains` · `/api/v1/domains/{id}` |
+| POST | `/api/v1/jobs/run` `{ "job_type": "all", "token": null }` |
 | GET | `/api/v1/notifications/stream` (SSE) |
+
+Deleting a watch or domain clears foreign-key links on stored items; historical feed rows are kept.
 
 ## Tests
 

@@ -7,12 +7,12 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import EnrichedItem, JobRun, MonitorDomain, Notification, RawItem, WatchKeyword
+from app.models import DomainDigest, EnrichedItem, JobRun, MonitorDomain, Notification, RawItem, WatchKeyword
 from app.schemas import (
     DomainCreate,
     DomainOut,
@@ -69,6 +69,9 @@ def delete_watch(watch_id: int, db: Session = Depends(get_db)) -> dict:
     row = db.get(WatchKeyword, watch_id)
     if not row:
         raise HTTPException(404, "watch not found")
+    db.execute(
+        update(RawItem).where(RawItem.watch_keyword_id == watch_id).values(watch_keyword_id=None)
+    )
     db.delete(row)
     db.commit()
     return {"ok": True}
@@ -111,6 +114,15 @@ def delete_domain(domain_id: int, db: Session = Depends(get_db)) -> dict:
     row = db.get(MonitorDomain, domain_id)
     if not row:
         raise HTTPException(404, "domain not found")
+    digest_ids = db.scalars(select(DomainDigest.id).where(DomainDigest.domain_id == domain_id)).all()
+    if digest_ids:
+        db.execute(
+            update(Notification)
+            .where(Notification.domain_digest_id.in_(digest_ids))
+            .values(domain_digest_id=None)
+        )
+        db.execute(delete(DomainDigest).where(DomainDigest.domain_id == domain_id))
+    db.execute(update(RawItem).where(RawItem.domain_id == domain_id).values(domain_id=None))
     db.delete(row)
     db.commit()
     return {"ok": True}
