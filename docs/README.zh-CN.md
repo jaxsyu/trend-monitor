@@ -41,6 +41,14 @@ npm run dev
 
 浏览器打开 `http://127.0.0.1:5173`。
 
+若页面空白，先关掉所有旧的 `npm run dev` 进程，再执行：
+
+```bash
+cd frontend && rm -rf node_modules/.vite && npm install && npm run dev
+```
+
+然后 **强制刷新**（Mac：`Cmd+Shift+R`）。
+
 ## 验收清单
 
 1. 「哨所配置」添加关键词（如 `DeepSeek`）和领域（如 `AI 编程`）。

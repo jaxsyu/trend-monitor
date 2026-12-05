@@ -36,7 +36,7 @@ npm install
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173** (API proxied to port 8000).
+Open **http://127.0.0.1:5173** (API proxied to port 8000). If you see a blank page, stop duplicate Vite processes, run `cd frontend && rm -rf node_modules/.vite && npm install && npm run dev`, then hard-refresh.
 
 ## Acceptance checks
 
