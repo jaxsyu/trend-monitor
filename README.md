@@ -4,7 +4,7 @@ Lightweight trend radar: keyword alerts and domain digests with **DeepSeek** ver
 
 **中文文档**: [docs/README.zh-CN.md](docs/README.zh-CN.md)
 
-**Design docs**: [Requirements (EN)](docs/requirements-analysis.md) · [Requirements (中文)](docs/requirements-analysis.zh-CN.md) · [Solution design (EN)](docs/solution-design.md) · [方案设计 (中文)](docs/solution-design.zh-CN.md)
+**Design docs (中文)**: [需求分析](docs/需求分析.md) · [方案设计](docs/方案设计.md)
 
 ## Prerequisites
 

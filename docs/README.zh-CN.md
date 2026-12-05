@@ -2,7 +2,7 @@
 
 轻量热点监控：关键词命中 + 领域简报，DeepSeek 鉴别真伪，Web 站内通知。
 
-文档：[需求分析](./requirements-analysis.zh-CN.md) · [方案设计](./solution-design.zh-CN.md)
+文档：[需求分析](./需求分析.md) · [方案设计](./方案设计.md)
 
 ## 准备
 
