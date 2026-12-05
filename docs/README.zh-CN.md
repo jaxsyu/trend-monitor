@@ -80,7 +80,11 @@ cd frontend && rm -rf node_modules/.vite && npm install && npm run dev
 cd backend && source .venv/bin/activate && pytest -q
 ```
 
+## Agent Skill
+
+本仓库提供可携带的 **Agent Skill**，用于对话中按需做热点扫描（仅使用 Skill 的用户无需本地跑 Web 应用、也无需配置本项目的 API Key）。将 [`skills/trend-monitor/`](../skills/trend-monitor/) 安装到你所用 Agent 的 skills 目录即可，**文件夹名请保持 `trend-monitor`**（例如 Cursor、Claude Code 等各自约定的个人 skills 路径）。
+
 ## 说明
 
 - 邮件/Webhook 通知接口已预留，当前仅站内通知。
-- 当前阶段专注 Web + API 核心能力，暂不封装 Cursor Agent Skill。
+- 需要定时轮询与持久化热点库时，请使用 Web 应用及 `/api/v1` REST API。
