@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     )
 
     deepseek_api_key: str = ""
+    sorsa_api_key: str = ""
     twitterapi_io_api_key: str = ""
     database_url: str = f"sqlite:///{(_PROJECT_ROOT / 'data' / 'trend_monitor.db').resolve()}"
     watch_interval_minutes: int = 30
