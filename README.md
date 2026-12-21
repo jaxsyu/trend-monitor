@@ -15,7 +15,7 @@ cp .env.example .env
 Set in `.env`:
 
 - `DEEPSEEK_API_KEY` — [DeepSeek Platform](https://platform.deepseek.com/)
-- `TWITTERAPI_IO_API_KEY` — [twitterapi.io](https://twitterapi.io/)
+- Optional X search — set `SORSA_API_KEY` with a separate [Sorsa key](https://api.sorsa.io/migrate-from-twitterapi-io). It takes precedence over the legacy `TWITTERAPI_IO_API_KEY` following the TwitterAPI.io shutdown. Each expanded query or account search can consume one paid request per poll. Leave both keys unset to skip X.
 - Optional: `WATCH_INTERVAL_MINUTES=30` (keyword poll interval)
 
 ## Backend

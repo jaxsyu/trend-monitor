@@ -41,6 +41,7 @@ def _is_reply(tw: dict) -> bool:
         "in_reply_to_status_id",
         "inReplyToTweetId",
         "in_reply_to_tweet_id",
+        "is_reply",
         "isReply",
     ):
         if tw.get(key):
@@ -89,7 +90,7 @@ def _tweet_to_candidate(tw: dict, *, official: bool) -> RawCandidate | None:
         url = f"https://x.com/i/web/status/{tweet_id}"
 
     published = _parse_time(tw.get("createdAt") or tw.get("created_at"))
-    likes = _int_field(tw, "likeCount", "favorite_count", "likes", "like_count")
+    likes = _int_field(tw, "likeCount", "likes_count", "favorite_count", "likes", "like_count")
     views = _int_field(
         tw, "viewCount", "views", "impression_count", "view_count", "impressions"
     )
@@ -118,20 +119,41 @@ def _tweet_to_candidate(tw: dict, *, official: bool) -> RawCandidate | None:
 
 def _search_api(query: str, limit: int) -> list[dict]:
     settings = get_settings()
-    api_key = settings.twitterapi_io_api_key.strip()
+    sorsa = settings.sorsa_api_key.strip()
+    api_key = sorsa or settings.twitterapi_io_api_key.strip()
     if not api_key:
         return []
     params = {"query": query, "queryType": "Latest"}
-    headers = {"X-API-Key": api_key}
     try:
         with httpx.Client(timeout=30.0) as client:
-            resp = client.get(BASE_URL, params=params, headers=headers)
+            if sorsa:
+                resp = client.post(
+                    "https://api.sorsa.io/v3/search-tweets",
+                    headers={"ApiKey": sorsa},
+                    json={"query": query, "order": "latest"},
+                    follow_redirects=False,
+                )
+            else:
+                resp = client.get(BASE_URL, params=params, headers={"X-API-Key": api_key})
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:  # noqa: BLE001
         logger.warning("X collector failed for query=%s: %s", query, exc)
         return []
 
+    if not isinstance(data, dict):
+        return []
+    if sorsa:
+        rows = data.get("tweets")
+        if not isinstance(rows, list):
+            return []
+        return [
+            row for row in rows
+            if isinstance(row, dict) and isinstance(row.get("user"), dict)
+            and isinstance(row.get("full_text"), str) and row["full_text"].strip()
+            and isinstance(row.get("created_at"), (str, type(None)))
+            and str(row.get("id", "")).isdigit()
+        ][: limit * 3]
     tweets = data.get("tweets") or data.get("data") or []
     if isinstance(tweets, dict):
         tweets = tweets.get("tweets") or []
@@ -144,9 +166,10 @@ def fetch_x_candidates(
     expansion: QueryExpansionJSON | None = None,
 ) -> list[RawCandidate]:
     settings = get_settings()
-    api_key = settings.twitterapi_io_api_key.strip()
+    sorsa = settings.sorsa_api_key.strip()
+    api_key = sorsa or settings.twitterapi_io_api_key.strip()
     if not api_key:
-        logger.warning("TWITTERAPI_IO_API_KEY not set, skip X collector")
+        logger.warning("No X search key set, skip X collector")
         return []
 
     seen: set[str] = set()
